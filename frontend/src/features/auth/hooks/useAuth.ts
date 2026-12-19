@@ -1,0 +1,11 @@
+import { useContext } from 'react'
+import { AuthContext, type AuthContextValue } from '../context/authContextObject'
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    throw new Error('يجب استخدام هذا الخطاف داخل مزود المصادقة')
+  }
+
+  return ctx
+}

@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    font-family: "Cairo", "Tahoma", "Segoe UI", sans-serif;
+    color-scheme: light;
+  }
+
+  body {
+    background-color: #f6f7f5;
+    color: #1e293b;
+    margin: 0;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    font-family: inherit;
+  }
+}
+
+.num-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,9 +1,9 @@
 # عقد واجهات البرمجة (`API_CONTRACT.md`) — Tantawi Factory ERP
 
 ## 1. الترويسات الأساسية (Headers)
-كل طلبات `/api/v1/*` تعتمد على:
+كل طلبات `/api/v1/*` (عدا مسار الاكتشاف العام `GET /api/v1/factories`) تعتمد على:
 - `Accept: application/json`
-- `X-Factory: factory_1 | factory_2` *(إلزامي على كل Endpoints، بما فيها `/auth/login`)*
+- `X-Factory: factory_1 | factory_2` *(إلزامي على مسارات المصنع، بما فيها `/auth/login`)*
 - `Authorization: Bearer <token>` *(لكل المسارات المحمية)*
 
 ## 2. شكل الاستجابة الموحد (Standard Envelope)
@@ -49,7 +49,8 @@
 - `POST /api/v1/auth/login` — `{ username, password }` + هيدر `X-Factory`.
 - `POST /api/v1/auth/logout` — إلغاء التوكن الحالي.
 - `GET /api/v1/auth/me` — بيانات المستخدم وإعدادات المصنع الحالي.
-- `PUT /api/v1/settings` — تحديث بيانات المصنع المطبوعة (الاسم، العنوان، التليفونات، تذييل الفاتورة).
+- `GET /api/v1/settings` — قراءة إعدادات المصنع الحالي.
+- `PUT /api/v1/settings` — تحديث بيانات المصنع المطبوعة (الاسم، الوصف، العنوان، التليفونات، تذييل الفاتورة).
 - `PUT /api/v1/settings/password` — تغيير كلمة المرور.
 
 ### البيانات الأساسية (Branch 2)
