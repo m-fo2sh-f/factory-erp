@@ -6,6 +6,7 @@ namespace App\Modules\Settings\Actions;
 
 use App\Modules\Settings\Contracts\FactorySettingsProviderInterface;
 use App\Modules\Settings\Models\FactorySetting;
+use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
 
 final class UpdateFactorySettingsAction
@@ -30,24 +31,13 @@ final class UpdateFactorySettingsAction
 
             $locked->update([
                 'factory_name' => trim($data['factory_name']),
-                'subtitle' => $this->nullableTrim($data['subtitle'] ?? null),
-                'phones' => $this->nullableTrim($data['phones'] ?? null),
-                'address' => $this->nullableTrim($data['address'] ?? null),
-                'invoice_footer_notes' => $this->nullableTrim($data['invoice_footer_notes'] ?? null),
+                'subtitle' => StringNormalizer::nullableTrim($data['subtitle'] ?? null),
+                'phones' => StringNormalizer::nullableTrim($data['phones'] ?? null),
+                'address' => StringNormalizer::nullableTrim($data['address'] ?? null),
+                'invoice_footer_notes' => StringNormalizer::nullableTrim($data['invoice_footer_notes'] ?? null),
             ]);
 
             return $locked->refresh();
         });
-    }
-
-    private function nullableTrim(?string $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $trimmed = trim($value);
-
-        return $trimmed === '' ? null : $trimmed;
     }
 }

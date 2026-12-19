@@ -18,6 +18,10 @@ use App\Modules\Factory\Services\FactoryConnectionSwitcher;
 use App\Modules\Factory\Services\FactoryContext;
 use App\Modules\Factory\Services\FactoryDatabaseProvisioner;
 use App\Modules\Factory\Services\FactorySeedingOrchestrator;
+use App\Modules\Parties\Contracts\PartyLastPriceResolverInterface;
+use App\Modules\Parties\Contracts\PartyLedgerInterface;
+use App\Modules\Parties\Services\DefaultPartyLastPriceResolver;
+use App\Modules\Parties\Services\PartyLedgerService;
 use App\Modules\Settings\Actions\GetFactorySettingsAction;
 use App\Modules\Settings\Actions\SeedFactorySettingsAction;
 use App\Modules\Settings\Contracts\FactorySettingsProviderInterface;
@@ -36,6 +40,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(FactoryDatabaseProvisionerInterface::class, FactoryDatabaseProvisioner::class);
         $this->app->scoped(FactoryDisplayProfileReaderInterface::class, DatabaseFactoryDisplayProfileReader::class);
         $this->app->scoped(FactorySettingsProviderInterface::class, GetFactorySettingsAction::class);
+        $this->app->scoped(PartyLedgerInterface::class, PartyLedgerService::class);
+        $this->app->scoped(PartyLastPriceResolverInterface::class, DefaultPartyLastPriceResolver::class);
 
         $this->app->scoped(FactorySeedingOrchestrator::class, function ($app): FactorySeedingOrchestrator {
             return new FactorySeedingOrchestrator(
