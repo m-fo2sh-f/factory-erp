@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Providers;
+
+use App\Modules\Auth\Actions\SeedFactoryOwnerAction;
+use App\Modules\Auth\Models\User;
+use App\Modules\Factory\Console\MigrateFactoriesCommand;
+use App\Modules\Factory\Console\SeedFactoriesCommand;
+use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
+use App\Modules\Factory\Contracts\FactoryContextInterface;
+use App\Modules\Factory\Contracts\FactoryDatabaseProvisionerInterface;
+use App\Modules\Factory\Contracts\FactoryDisplayProfileReaderInterface;
+use App\Modules\Factory\Contracts\FactoryRegistryInterface;
+use App\Modules\Factory\Services\ConfigFactoryRegistry;
+use App\Modules\Factory\Services\FactoryConnectionSwitcher;
+use App\Modules\Factory\Services\FactoryContext;
+use App\Modules\Factory\Services\FactoryDatabaseProvisioner;
+use App\Modules\Factory\Services\FactorySeedingOrchestrator;
+use App\Modules\Settings\Actions\GetFactorySettingsAction;
+use App\Modules\Settings\Actions\SeedFactorySettingsAction;
+use App\Modules\Settings\Contracts\FactorySettingsProviderInterface;
+use App\Modules\Settings\Services\DatabaseFactoryDisplayProfileReader;
+use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->scoped(FactoryContextInterface::class, FactoryContext::class);
+        $this->app->singleton(FactoryRegistryInterface::class, ConfigFactoryRegistry::class);
+        $this->app->scoped(FactoryConnectionSwitcherInterface::class, FactoryConnectionSwitcher::class);
+        $this->app->scoped(FactoryDatabaseProvisionerInterface::class, FactoryDatabaseProvisioner::class);
+        $this->app->scoped(FactoryDisplayProfileReaderInterface::class, DatabaseFactoryDisplayProfileReader::class);
+        $this->app->scoped(FactorySettingsProviderInterface::class, GetFactorySettingsAction::class);
+
+        $this->app->scoped(FactorySeedingOrchestrator::class, function ($app): FactorySeedingOrchestrator {
+            return new FactorySeedingOrchestrator(
+                $app->make(FactoryConnectionSwitcherInterface::class),
+                $app->make(FactoryContextInterface::class),
+                [
+                    $app->make(SeedFactorySettingsAction::class),
+                    $app->make(SeedFactoryOwnerAction::class),
+                ],
+            );
+        });
+    }
+
+    public function boot(): void
+    {
+        Sanctum::authenticateAccessTokensUsing(static function (PersonalAccessToken $accessToken, bool $isValid): bool {
+            if (! $isValid) {
+                return false;
+            }
+
+            $tokenable = $accessToken->tokenable;
+
+            return $tokenable instanceof User && $tokenable->is_active;
+        });
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                MigrateFactoriesCommand::class,
+                SeedFactoriesCommand::class,
+            ]);
+        }
+    }
+}
