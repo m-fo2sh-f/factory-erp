@@ -15,6 +15,10 @@ use App\Modules\Parties\Controllers\ListPartiesController;
 use App\Modules\Parties\Controllers\ShowPartyController;
 use App\Modules\Parties\Controllers\StorePartyController;
 use App\Modules\Parties\Controllers\UpdatePartyController;
+use App\Modules\Purchases\Controllers\CancelPurchaseInvoiceController;
+use App\Modules\Purchases\Controllers\ListPurchaseInvoicesController;
+use App\Modules\Purchases\Controllers\ShowPurchaseInvoiceController;
+use App\Modules\Purchases\Controllers\StorePurchaseInvoiceController;
 use App\Modules\Settings\Controllers\ShowSettingsController;
 use App\Modules\Settings\Controllers\UpdateSettingsController;
 use Illuminate\Support\Facades\Route;
@@ -45,6 +49,11 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/parties/{party}', ShowPartyController::class);
             Route::put('/parties/{party}', UpdatePartyController::class);
             Route::get('/parties/{party}/last-price', LastPartyPriceController::class);
+
+            Route::get('/purchase-invoices', ListPurchaseInvoicesController::class);
+            Route::post('/purchase-invoices', StorePurchaseInvoiceController::class);
+            Route::get('/purchase-invoices/{purchaseInvoice}', ShowPurchaseInvoiceController::class);
+            Route::post('/purchase-invoices/{purchaseInvoice}/cancel', CancelPurchaseInvoiceController::class);
         });
     });
 });

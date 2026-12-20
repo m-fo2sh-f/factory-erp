@@ -3,6 +3,7 @@ import { GuestRoute, ProtectedRoute } from '../features/auth/components/RouteGua
 import { LoginPage } from '../features/auth/pages/LoginPage'
 import { InventoryPage } from '../features/catalog/pages/InventoryPage'
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage'
+import { InvoicesPage } from '../features/invoices/pages/InvoicesPage'
 import { PartiesPage } from '../features/parties/pages/PartiesPage'
 import { SettingsPage } from '../features/settings/pages/SettingsPage'
 import { ModulePlaceholder } from '../shared/components/ModulePlaceholder'
@@ -21,6 +22,7 @@ export function AppRouter() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/parties" element={<PartiesPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/invoices" element={<InvoicesPage />} />
           {PLANNED_MODULES.map((mod) => (
             <Route
               key={mod.path}

@@ -24,6 +24,7 @@ export interface PartyListFilters {
   type?: PartyType
   supplier_category?: SupplierCategory
   search?: string
+  active_only?: boolean
   page?: number
   per_page?: number
 }

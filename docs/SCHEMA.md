@@ -142,6 +142,8 @@
 | `status` | `ENUM('cleared','pending','bounced','cancelled') DEFAULT 'cleared'` | الشيك الآجل يبدأ `pending` ولا يخصم الرصيد حتى يُؤكد يدوياً |
 | `payment_date` | `DATE` | |
 | `cleared_at` | `TIMESTAMP NULL` | وقت تأكيد تحصيل الشيك |
+| `reference_type` | `VARCHAR(80) NULL` | ربط اختياري بفاتورة/مرتجع نشأت منه الدفعة |
+| `reference_id` | `BIGINT UNSIGNED NULL` | معرف الفاتورة أو المرتجع |
 | `notes` | `VARCHAR(255) NULL` | |
 | `created_by` | `FK -> users.id` | |
 | `created_at`, `updated_at` | `TIMESTAMP` | |

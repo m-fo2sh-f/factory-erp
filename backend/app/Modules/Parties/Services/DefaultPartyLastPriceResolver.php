@@ -7,11 +7,13 @@ namespace App\Modules\Parties\Services;
 use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
 use App\Modules\Parties\Contracts\PartyLastPriceResolverInterface;
 use App\Modules\Parties\Models\Party;
+use App\Modules\Purchases\Contracts\PurchasePriceReaderInterface;
 
 final class DefaultPartyLastPriceResolver implements PartyLastPriceResolverInterface
 {
     public function __construct(
         private readonly ItemPriceReaderInterface $itemPrices,
+        private readonly PurchasePriceReaderInterface $purchasePrices,
     ) {}
 
     /**
@@ -26,6 +28,14 @@ final class DefaultPartyLastPriceResolver implements PartyLastPriceResolverInter
             return [
                 'unit_price' => $prices['default_sale_price'] ?? '0.00',
                 'source' => 'item_default_sale_price',
+            ];
+        }
+
+        $lastPurchase = $this->purchasePrices->findLastSupplierUnitPrice($partyId, $itemId);
+        if ($lastPurchase !== null) {
+            return [
+                'unit_price' => $lastPurchase,
+                'source' => 'last_purchase_invoice',
             ];
         }
 

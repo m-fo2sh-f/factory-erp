@@ -7,6 +7,7 @@ import { PageHeader } from '../../../shared/components/PageHeader'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SearchInput } from '../../../shared/components/SearchInput'
 import { ItemFormModal } from '../components/ItemFormModal'
+import { ItemLotsModal } from '../components/ItemLotsModal'
 import { ItemTable } from '../components/ItemTable'
 import { PackagingDefaultsModal } from '../components/PackagingDefaultsModal'
 import { useItemsQuery } from '../hooks/useItemsQuery'
@@ -22,6 +23,7 @@ export function InventoryPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null)
   const [packagingItem, setPackagingItem] = useState<CatalogItem | null>(null)
+  const [lotsItem, setLotsItem] = useState<CatalogItem | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
 
   const query = useItemsQuery({
@@ -184,6 +186,7 @@ export function InventoryPage() {
               setBanner(null)
               setPackagingItem(item)
             }}
+            onViewLots={(item) => setLotsItem(item)}
           />
           <PaginationControls meta={query.data?.meta} onPageChange={setPage} />
         </>
@@ -213,6 +216,14 @@ export function InventoryPage() {
             setPackagingItem(null)
             setBanner('تم حفظ تغليف الموديل بنجاح')
           }}
+        />
+      ) : null}
+
+      {lotsItem ? (
+        <ItemLotsModal
+          key={`lots-${lotsItem.id}`}
+          item={lotsItem}
+          onClose={() => setLotsItem(null)}
         />
       ) : null}
     </div>

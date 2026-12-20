@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Purchases\Actions;
+
+use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Parties\Contracts\PartyLedgerInterface;
+use App\Modules\Parties\Models\Party;
+use App\Modules\Payments\Contracts\PaymentRecorderInterface;
+use App\Modules\Purchases\Models\PurchaseInvoice;
+use App\Modules\Purchases\Services\PurchaseDiscountAllocator;
+use App\Modules\Purchases\Services\PurchaseInvoiceLinePreparer;
+use App\Modules\Purchases\Services\PurchaseInvoiceWriter;
+use App\Support\Math\DecimalMath;
+use App\Support\Text\StringNormalizer;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final class CreatePurchaseInvoiceAction
+{
+    public function __construct(
+        private readonly PurchaseInvoiceLinePreparer $linePreparer,
+        private readonly PurchaseDiscountAllocator $discountAllocator,
+        private readonly PurchaseInvoiceWriter $writer,
+        private readonly StockLotReceiverInterface $stockReceiver,
+        private readonly PartyLedgerInterface $partyLedger,
+        private readonly PaymentRecorderInterface $paymentRecorder,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(array $data, int $userId): PurchaseInvoice
+    {
+        return DB::transaction(function () use ($data, $userId): PurchaseInvoice {
+            $partyId = (int) $data['party_id'];
+            $invoiceDate = (string) $data['invoice_date'];
+            $discount = DecimalMath::money((string) ($data['discount'] ?? '0.00'));
+            $paidAmount = DecimalMath::money((string) ($data['paid_amount'] ?? '0.00'));
+            $paymentMethod = (string) ($data['payment_method'] ?? 'cash');
+            $supplierRef = StringNormalizer::nullableTrim($data['supplier_invoice_ref'] ?? null);
+
+            // Lock ordering step 1: parties
+            $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();
+            if ($party === null || $party->type !== 'supplier') {
+                throw ValidationException::withMessages([
+                    'party_id' => ['المورد المحدد غير موجود'],
+                ]);
+            }
+            if (! $party->is_active) {
+                throw ValidationException::withMessages([
+                    'party_id' => ['هذا المورد موقوف حالياً ولا يمكن إصدار فاتورة جديدة له'],
+                ]);
+            }
+
+            $previousBalance = DecimalMath::money((string) $party->current_balance);
+
+            // Lock ordering step 2: items ascending inside linePreparer
+            $prepared = $this->linePreparer->prepareAndLock(array_values((array) $data['items']));
+            $invoiceSubtotal = $prepared['invoice_subtotal'];
+
+            if (DecimalMath::gt($discount, $invoiceSubtotal)) {
+                throw ValidationException::withMessages([
+                    'discount' => ['الخصم لا يمكن أن يتجاوز إجمالي الفاتورة'],
+                ]);
+            }
+
+            $totalAmount = DecimalMath::subMoney($invoiceSubtotal, $discount);
+            if (! DecimalMath::isPositive($totalAmount)) {
+                throw ValidationException::withMessages([
+                    'items' => ['صافي الفاتورة يجب أن يكون أكبر من صفر'],
+                ]);
+            }
+            if (DecimalMath::gt($paidAmount, $totalAmount)) {
+                throw ValidationException::withMessages([
+                    'paid_amount' => ['المبلغ المدفوع لا يمكن أن يزيد عن صافي الفاتورة — سجل الزيادة كدفعة مستقلة'],
+                ]);
+            }
+
+            $effectiveLineCosts = $this->discountAllocator->allocateNetLineCosts(
+                $prepared['subtotals'],
+                $invoiceSubtotal,
+                $discount,
+            );
+
+            $written = $this->writer->create([
+                'supplier_invoice_ref' => $supplierRef,
+                'party_id' => $party->id,
+                'invoice_date' => $invoiceDate,
+                'subtotal' => $invoiceSubtotal,
+                'discount' => $discount,
+                'total_amount' => $totalAmount,
+                'paid_amount' => $paidAmount,
+                'previous_balance_snapshot' => $previousBalance,
+                'status' => 'posted',
+                'notes' => StringNormalizer::nullableTrim($data['notes'] ?? null),
+                'created_by' => $userId,
+            ], $prepared['lines']);
+
+            $invoice = $written['invoice'];
+            foreach ($written['items'] as $idx => $invoiceItem) {
+                $unitCost = DecimalMath::costPerUnit($effectiveLineCosts[$idx], (string) $invoiceItem->quantity);
+
+                $this->stockReceiver->receiveLot(
+                    itemId: (int) $invoiceItem->item_id,
+                    partyId: $party->id,
+                    sourceType: 'purchase',
+                    sourceId: $invoiceItem->id,
+                    quantity: (string) $invoiceItem->quantity,
+                    unitCost: $unitCost,
+                    receivedDate: $invoiceDate,
+                    referenceType: 'purchase_invoice',
+                    referenceId: $invoice->id,
+                    createdBy: $userId,
+                    rollsCount: $invoiceItem->rolls_count,
+                    notes: $supplierRef !== null
+                        ? "فاتورة شراء {$invoice->invoice_number} (فاتورة المورد: {$supplierRef})"
+                        : "فاتورة شراء {$invoice->invoice_number}",
+                );
+            }
+
+            $this->partyLedger->appendEntry(
+                partyId: $party->id,
+                entryType: 'invoice',
+                transactionDate: $invoiceDate,
+                addition: $totalAmount,
+                deduction: '0.00',
+                description: $supplierRef !== null
+                    ? "فاتورة شراء {$invoice->invoice_number} — فاتورة المورد {$supplierRef}"
+                    : "فاتورة شراء {$invoice->invoice_number}",
+                referenceType: 'purchase_invoice',
+                referenceId: $invoice->id,
+                createdBy: $userId,
+            );
+
+            if (DecimalMath::isPositive($paidAmount)) {
+                $this->paymentRecorder->recordClearedPayment(
+                    partyId: $party->id,
+                    direction: 'out',
+                    method: $paymentMethod,
+                    amount: $paidAmount,
+                    paymentDate: $invoiceDate,
+                    ledgerDescription: "مدفوع مع فاتورة شراء {$invoice->invoice_number}",
+                    ledgerSide: 'deduction',
+                    createdBy: $userId,
+                    referenceType: 'purchase_invoice',
+                    referenceId: $invoice->id,
+                );
+            }
+
+            return $invoice->load(['supplier:id,name,phone', 'items.item:id,code,name,unit,type']);
+        });
+    }
+}

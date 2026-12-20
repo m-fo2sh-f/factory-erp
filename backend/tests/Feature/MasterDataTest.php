@@ -234,7 +234,7 @@ class MasterDataTest extends TestCase
             'type' => 'finished',
             'unit' => 'piece',
         ])->assertStatus(422)
-            ->assertJsonPath('errors.unit.0', 'لا يمكن تغيير وحدة القياس طالما يوجد رصيد فعلي للصنف في المخزن');
+            ->assertJsonPath('errors.unit.0', 'لا يمكن تغيير وحدة القياس طالما يوجد رصيد فعلي أو حركات مسجلة لهذا الصنف');
 
         // Low stock filter excludes inactive items
         Item::query()->where('id', $fabric['id'])->update(['current_stock' => '10.000', 'is_active' => false]);
