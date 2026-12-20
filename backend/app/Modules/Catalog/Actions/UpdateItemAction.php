@@ -8,6 +8,7 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Catalog\Models\ItemPackagingDefault;
 use App\Modules\Inventory\Contracts\StockLotQueryInterface;
 use App\Modules\Purchases\Contracts\PurchasePriceReaderInterface;
+use App\Modules\Sales\Contracts\SalesPriceReaderInterface;
 use App\Support\Math\DecimalMath;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,7 @@ final class UpdateItemAction
     public function __construct(
         private readonly StockLotQueryInterface $lotQueries,
         private readonly PurchasePriceReaderInterface $purchaseQueries,
+        private readonly SalesPriceReaderInterface $salesQueries,
     ) {}
 
     /**
@@ -39,6 +41,7 @@ final class UpdateItemAction
             $hasHistory = $needsLockCheck && (
                 $this->lotQueries->hasItemHistory($locked->id)
                 || $this->purchaseQueries->hasPurchasesForItem($locked->id)
+                || $this->salesQueries->hasSalesForItem($locked->id)
             );
 
             if ($data['type'] !== $locked->type) {
