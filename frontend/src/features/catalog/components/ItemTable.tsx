@@ -1,4 +1,4 @@
-import { AlertTriangle, Box, Layers, Pencil } from 'lucide-react'
+import { AlertTriangle, Box, History, Layers, Pencil } from 'lucide-react'
 import { formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { isZeroDecimalString } from '../../../shared/utils/validation'
 import {
@@ -13,6 +13,7 @@ interface ItemTableProps {
   onEdit: (item: CatalogItem) => void
   onConfigurePackaging: (item: CatalogItem) => void
   onViewLots: (item: CatalogItem) => void
+  onViewMovements: (item: CatalogItem) => void
 }
 
 export function ItemTable({
@@ -20,6 +21,7 @@ export function ItemTable({
   onEdit,
   onConfigurePackaging,
   onViewLots,
+  onViewMovements,
 }: ItemTableProps) {
   return (
     <div className="space-y-3">
@@ -92,6 +94,14 @@ export function ItemTable({
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span>التوريدات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onViewMovements(item)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>الحركة</span>
                 </button>
                 {item.type === 'finished' ? (
                   <button
@@ -212,6 +222,14 @@ export function ItemTable({
                         >
                           <Layers className="h-3.5 w-3.5" />
                           <span>التوريدات</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onViewMovements(item)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>الحركة</span>
                         </button>
                         {item.type === 'finished' ? (
                           <button

@@ -1,0 +1,159 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Production\Actions;
+
+use App\Modules\Catalog\Models\Item;
+use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
+use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Production\Models\ProductionBatch;
+use App\Modules\Production\Models\ProductionMaterial;
+use App\Support\Math\DecimalMath;
+use App\Support\Sequences\NumberSequenceInterface;
+use App\Support\Text\StringNormalizer;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final class CreateProductionBatchAction
+{
+    public function __construct(
+        private readonly NumberSequenceInterface $sequences,
+        private readonly StockLotIssuerInterface $stockIssuer,
+        private readonly StockLotReceiverInterface $stockReceiver,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function execute(array $data, int $userId): ProductionBatch
+    {
+        return DB::transaction(function () use ($data, $userId): ProductionBatch {
+            $finishedItemId = (int) $data['finished_item_id'];
+            $producedQty = DecimalMath::qty((string) $data['produced_quantity']);
+            $wasteKg = DecimalMath::qty((string) ($data['waste_kg'] ?? '0.000'));
+            $batchDate = (string) $data['batch_date'];
+            $rawMaterials = array_values((array) $data['materials']);
+
+            if (! DecimalMath::isPositive($producedQty)) {
+                throw ValidationException::withMessages([
+                    'produced_quantity' => ['الكمية المنتجة يجب أن تكون أكبر من صفر'],
+                ]);
+            }
+
+            // Deterministic lock ordering: all involved items (finished + materials) sorted ascending by id.
+            $allItemIds = array_values(array_unique(array_merge(
+                [$finishedItemId],
+                array_map(static fn (array $m): int => (int) $m['item_id'], $rawMaterials),
+            )));
+            sort($allItemIds);
+
+            $lockedItems = Item::query()
+                ->whereIn('id', $allItemIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            /** @var Item|null $finishedItem */
+            $finishedItem = $lockedItems->get($finishedItemId);
+            if ($finishedItem === null || $finishedItem->type !== 'finished') {
+                throw ValidationException::withMessages([
+                    'finished_item_id' => ['يجب اختيار صنف من نوع (منتج تام)'],
+                ]);
+            }
+            if (! $finishedItem->is_active) {
+                throw ValidationException::withMessages([
+                    'finished_item_id' => ["الموديل ({$finishedItem->name}) موقوف حالياً"],
+                ]);
+            }
+
+            foreach ($rawMaterials as $idx => $mat) {
+                /** @var Item|null $matItem */
+                $matItem = $lockedItems->get((int) $mat['item_id']);
+                if ($matItem === null || ! in_array($matItem->type, ['fabric', 'supply'], true)) {
+                    throw ValidationException::withMessages([
+                        "materials.{$idx}.item_id" => ['الخامات المسحوبة يجب أن تكون قماش أو مستلزمات فقط'],
+                    ]);
+                }
+                if (! $matItem->is_active) {
+                    throw ValidationException::withMessages([
+                        "materials.{$idx}.item_id" => ["الصنف ({$matItem->name}) موقوف حالياً"],
+                    ]);
+                }
+                if (! DecimalMath::isPositive((string) $mat['quantity_used'])) {
+                    throw ValidationException::withMessages([
+                        "materials.{$idx}.quantity_used" => ['الكمية المسحوبة يجب أن تكون أكبر من صفر'],
+                    ]);
+                }
+            }
+
+            $batchCode = $this->sequences->next('production_batch', 'PRD', 6);
+            $batch = ProductionBatch::query()->create([
+                'batch_code' => $batchCode,
+                'finished_item_id' => $finishedItem->id,
+                'produced_quantity' => $producedQty,
+                'waste_kg' => $wasteKg,
+                'total_material_cost' => '0.00',
+                'unit_cost' => '0.0000',
+                'batch_date' => $batchDate,
+                'status' => 'posted',
+                'notes' => StringNormalizer::nullableTrim($data['notes'] ?? null),
+                'created_by' => $userId,
+            ]);
+
+            $materialCosts = [];
+            foreach ($rawMaterials as $mat) {
+                $qtyUsed = DecimalMath::qty((string) $mat['quantity_used']);
+                $preferredLotId = isset($mat['preferred_lot_id']) ? (int) $mat['preferred_lot_id'] : null;
+
+                $materialRow = ProductionMaterial::query()->create([
+                    'production_batch_id' => $batch->id,
+                    'item_id' => (int) $mat['item_id'],
+                    'quantity_used' => $qtyUsed,
+                    'total_cost' => '0.00',
+                    'preferred_lot_id' => $preferredLotId,
+                ]);
+
+                $issued = $this->stockIssuer->issueFromLots(
+                    itemId: (int) $mat['item_id'],
+                    quantity: $qtyUsed,
+                    allocatableType: 'production_material',
+                    allocatableId: $materialRow->id,
+                    referenceType: 'production_batch',
+                    referenceId: $batch->id,
+                    createdBy: $userId,
+                    preferredLotId: $preferredLotId,
+                    notes: "سحب خام لتقفيل {$batchCode}",
+                );
+
+                $materialRow->update(['total_cost' => $issued['total_cost']]);
+                $materialCosts[] = $issued['total_cost'];
+            }
+
+            $totalMaterialCost = DecimalMath::sumMoney($materialCosts);
+            $unitCost = DecimalMath::costPerUnit($totalMaterialCost, $producedQty);
+
+            $batch->update([
+                'total_material_cost' => $totalMaterialCost,
+                'unit_cost' => $unitCost,
+            ]);
+
+            $this->stockReceiver->receiveLot(
+                itemId: $finishedItem->id,
+                partyId: null,
+                sourceType: 'production',
+                sourceId: $batch->id,
+                quantity: $producedQty,
+                unitCost: $unitCost,
+                receivedDate: $batchDate,
+                referenceType: 'production_batch',
+                referenceId: $batch->id,
+                createdBy: $userId,
+                notes: "تقفيل شيفت {$batchCode}",
+            );
+
+            return $batch->load(['finishedItem:id,code,name,unit', 'materials.item:id,code,name,unit,type']);
+        });
+    }
+}

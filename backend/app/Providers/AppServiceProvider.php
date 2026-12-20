@@ -20,11 +20,13 @@ use App\Modules\Factory\Services\FactoryConnectionSwitcher;
 use App\Modules\Factory\Services\FactoryContext;
 use App\Modules\Factory\Services\FactoryDatabaseProvisioner;
 use App\Modules\Factory\Services\FactorySeedingOrchestrator;
+use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotQueryInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Inventory\Services\IssueStockLotService;
 use App\Modules\Inventory\Services\ReceiveStockLotService;
+use App\Modules\Inventory\Services\StockBucketService;
 use App\Modules\Inventory\Services\StockLotQueryService;
 use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Contracts\PartyLastPriceResolverInterface;
@@ -64,6 +66,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(StockLotQueryInterface::class, StockLotQueryService::class);
         $this->app->scoped(StockLotReceiverInterface::class, ReceiveStockLotService::class);
         $this->app->scoped(StockLotIssuerInterface::class, IssueStockLotService::class);
+        $this->app->scoped(StockBucketServiceInterface::class, StockBucketService::class);
         $this->app->scoped(PartyLastPriceResolverInterface::class, DefaultPartyLastPriceResolver::class);
         $this->app->singleton(NumberSequenceInterface::class, NumberSequenceService::class);
 
