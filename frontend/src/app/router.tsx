@@ -3,12 +3,12 @@ import { GuestRoute, ProtectedRoute } from '../features/auth/components/RouteGua
 import { LoginPage } from '../features/auth/pages/LoginPage'
 import { InventoryPage } from '../features/catalog/pages/InventoryPage'
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage'
+import { ExpensesPage } from '../features/expenses/pages/ExpensesPage'
 import { InvoicesPage } from '../features/invoices/pages/InvoicesPage'
 import { PartiesPage } from '../features/parties/pages/PartiesPage'
+import { ReturnsPage } from '../features/returns/pages/ReturnsPage'
 import { SettingsPage } from '../features/settings/pages/SettingsPage'
-import { ModulePlaceholder } from '../shared/components/ModulePlaceholder'
 import { FactoryLayout } from './layout/FactoryLayout'
-import { PLANNED_MODULES } from './plannedModules'
 
 export function AppRouter() {
   return (
@@ -23,19 +23,8 @@ export function AppRouter() {
           <Route path="/parties" element={<PartiesPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/invoices" element={<InvoicesPage />} />
-          {PLANNED_MODULES.map((mod) => (
-            <Route
-              key={mod.path}
-              path={mod.path}
-              element={
-                <ModulePlaceholder
-                  title={mod.title}
-                  description={mod.description}
-                  plannedItems={mod.plannedItems}
-                />
-              }
-            />
-          ))}
+          <Route path="/returns" element={<ReturnsPage />} />
+          <Route path="/expenses" element={<ExpensesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
       </Route>

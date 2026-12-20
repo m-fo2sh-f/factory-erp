@@ -1,13 +1,14 @@
-import { Pencil, Phone } from 'lucide-react'
+import { FileText, Pencil, Phone } from 'lucide-react'
 import { SUPPLIER_CATEGORY_LABELS, type PartyItem } from '../types'
 import { getPartyBalanceDisplay } from '../utils/balanceDisplay'
 
 interface PartyTableProps {
   parties: PartyItem[]
   onEdit: (party: PartyItem) => void
+  onOpenLedger: (party: PartyItem) => void
 }
 
-export function PartyTable({ parties, onEdit }: PartyTableProps) {
+export function PartyTable({ parties, onEdit, onOpenLedger }: PartyTableProps) {
   return (
     <div className="space-y-3">
       {/* Mobile Card List */}
@@ -42,14 +43,24 @@ export function PartyTable({ parties, onEdit }: PartyTableProps) {
                   <p className={`text-xs font-semibold ${balance.badgeClass}`}>{balance.caption}</p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onEdit(party)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>تعديل</span>
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLedger(party)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    <span>كشف الحساب</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEdit(party)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>تعديل</span>
+                  </button>
+                </div>
               </div>
               {party.phone ? (
                 <p className="mt-2 inline-flex items-center gap-1 text-xs text-slate-600">
@@ -115,14 +126,24 @@ export function PartyTable({ parties, onEdit }: PartyTableProps) {
                       </p>
                     </td>
                     <td className="px-4 py-3 text-left">
-                      <button
-                        type="button"
-                        onClick={() => onEdit(party)}
-                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        <span>تعديل</span>
-                      </button>
+                      <div className="inline-flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onOpenLedger(party)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          <span>كشف الحساب</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(party)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>تعديل</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )
