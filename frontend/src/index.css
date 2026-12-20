@@ -25,3 +25,44 @@
   unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
 }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  aside,
+  header,
+  nav,
+  .print-hidden {
+    display: none !important;
+  }
+
+  [role="dialog"] {
+    position: static !important;
+    display: block !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+
+  [role="dialog"] > div:first-child {
+    display: none !important;
+  }
+
+  [role="dialog"] > div:last-child {
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  [role="dialog"] button {
+    display: none !important;
+  }
+}
