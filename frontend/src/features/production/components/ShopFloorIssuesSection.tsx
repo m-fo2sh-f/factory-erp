@@ -1,0 +1,231 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus, Trash2 } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { extractApiErrorMessage } from '../../../shared/api/client'
+import { AlertBanner } from '../../../shared/components/AlertBanner'
+import { EmptyState } from '../../../shared/components/EmptyState'
+import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
+import { ModalDialog } from '../../../shared/components/ModalDialog'
+import { ModalFormActions } from '../../../shared/components/ModalFormActions'
+import { PaginationControls } from '../../../shared/components/PaginationControls'
+import { SelectField } from '../../../shared/components/SelectField'
+import { formatArabicDate, formatQty } from '../../../shared/utils/formatters'
+import { isPositiveQty } from '../../../shared/utils/validation'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
+import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
+import { todayIso } from '../../purchases/utils/purchaseCalculations'
+import {
+  cancelShopFloorIssueRequest,
+  createShopFloorIssueRequest,
+  fetchShopFloorIssues,
+} from '../api/productionApi'
+
+export function ShopFloorIssuesSection() {
+  const queryClient = useQueryClient()
+  const { factoryKey } = useAuth()
+  const [page, setPage] = useState(1)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [banner, setBanner] = useState<string | null>(null)
+  const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [issueDate, setIssueDate] = useState(todayIso())
+  const [notes, setNotes] = useState('')
+  const [rows, setRows] = useState([{ item_id: '', quantity: '' }])
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const listQuery = useQuery({
+    queryKey: ['shop-floor-issues', factoryKey, page],
+    queryFn: ({ signal }) => fetchShopFloorIssues(page, signal),
+    enabled: Boolean(factoryKey),
+  })
+  const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
+  const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
+  const rawItems = useMemo(
+    () => [...(suppliesQuery.data?.data ?? []), ...(fabricsQuery.data?.data ?? [])],
+    [suppliesQuery.data, fabricsQuery.data],
+  )
+
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['shop-floor-issues', factoryKey] }),
+      queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
+    ])
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createShopFloorIssueRequest({
+        issue_date: issueDate,
+        notes: notes.trim() || null,
+        items: rows.map((r) => ({ item_id: Number(r.item_id), quantity: r.quantity.trim() })),
+      }),
+    onSuccess: async (saved) => {
+      await invalidate()
+      setModalOpen(false)
+      setBanner(`تم تسجيل إذن الصرف للصالة ${saved.issue_number}`)
+    },
+    onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ إذن الصرف')),
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => cancelShopFloorIssueRequest(id),
+    onSuccess: async (cancelled) => {
+      await invalidate()
+      setErrorBanner(null)
+      setBanner(`تم إلغاء إذن الصرف ${cancelled.issue_number} واسترجاع الكميات للمخزن`)
+    },
+    onError: (err) => setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء إذن الصرف')),
+  })
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    setFormError(null)
+    for (const [idx, r] of rows.entries()) {
+      if (!r.item_id) return setFormError(`يرجى اختيار الصنف في السطر رقم ${idx + 1}`)
+      if (!isPositiveQty(r.quantity)) return setFormError(`الكمية المصروفة غير صالحة في السطر رقم ${idx + 1}`)
+    }
+    createMutation.mutate()
+  }
+
+  const issues = listQuery.data?.data ?? []
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-600">
+          اصرف الخيوط والمستهلكات بالشنطة أو الكرتونة مرة واحدة لصالة التشغيل بدل تسجيل كل بكرة.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setIssueDate(todayIso())
+            setNotes('')
+            setRows([{ item_id: '', quantity: '' }])
+            setFormError(null)
+            setModalOpen(true)
+          }}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#162D4A]"
+        >
+          <Plus className="h-4 w-4" />
+          <span>إذن صرف للصالة</span>
+        </button>
+      </div>
+
+      {banner ? <AlertBanner variant="success" message={banner} /> : null}
+      {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
+
+      {listQuery.isLoading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+          جاري تحميل أذون الصرف...
+        </div>
+      ) : issues.length === 0 ? (
+        <EmptyState
+          title="لا توجد أذون صرف للصالة بعد"
+          description="سجل أول إذن صرف خيوط أو مستهلكات لصالة الشغل."
+        />
+      ) : (
+        <>
+          <div className="space-y-3">
+            {issues.map((iss) => (
+              <div key={iss.id} className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="num-ltr font-bold text-slate-900">{iss.issue_number}</p>
+                    <p className="text-xs text-slate-500">
+                      <span className="num-ltr">{formatArabicDate(iss.issue_date)}</span>
+                      {iss.notes ? ` • ${iss.notes}` : ''}
+                    </p>
+                  </div>
+                  {iss.status === 'posted' ? (
+                    <button
+                      type="button"
+                      disabled={cancelMutation.isPending}
+                      onClick={() => cancelMutation.mutate(iss.id)}
+                      className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    >
+                      إلغاء الإذن
+                    </button>
+                  ) : (
+                    <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                      ملغي
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-700">
+                  {iss.items.map((line) => (
+                    <span key={line.id} className="rounded-md bg-slate-100 px-2.5 py-1">
+                      {line.item_name}: <strong className="num-ltr">{formatQty(line.quantity)}</strong>{' '}
+                      {line.item_unit ? ITEM_SHORT_UNIT_LABELS[line.item_unit] : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <PaginationControls meta={listQuery.data?.meta} onPageChange={setPage} />
+        </>
+      )}
+
+      {modalOpen ? (
+        <ModalDialog title="إذن صرف مجمّع للصالة" onClose={() => setModalOpen(false)}>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {formError ? <AlertBanner variant="error" message={formError} /> : null}
+            <TextInputField id="issue_date" label="تاريخ الصرف" type="date" dir="ltr" value={issueDate} onChange={setIssueDate} />
+            <div className="space-y-2">
+              {rows.map((row, idx) => (
+                <div key={idx} className="flex items-end gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                  <div className="flex-1">
+                    <SelectField
+                      id={`iss_item_${idx}`}
+                      label={`الصنف #${idx + 1}`}
+                      compact
+                      value={row.item_id}
+                      onChange={(val) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, item_id: val } : r)))}
+                      options={[
+                        { value: '', label: 'اختر الخيط أو المستلزم...' },
+                        ...rawItems.map((i) => ({
+                          value: String(i.id),
+                          label: `${i.name} (${ITEM_SHORT_UNIT_LABELS[i.unit]})`,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="w-28">
+                    <TextInputField
+                      id={`iss_qty_${idx}`}
+                      label="الكمية"
+                      compact
+                      inputMode="decimal"
+                      dir="auto"
+                      value={row.quantity}
+                      onChange={(val) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)))}
+                    />
+                  </div>
+                  {rows.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label="حذف السطر"
+                      onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
+                      className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-700"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setRows((prev) => [...prev, { item_id: '', quantity: '' }])}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 text-xs font-semibold text-slate-700"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إضافة صنف آخر</span>
+              </button>
+            </div>
+            <TextAreaField id="issue_notes" label="ملاحظات (اختياري)" value={notes} onChange={setNotes} />
+            <ModalFormActions onCancel={() => setModalOpen(false)} isSaving={createMutation.isPending} saveLabel="حفظ إذن الصرف" />
+          </form>
+        </ModalDialog>
+      ) : null}
+    </div>
+  )
+}

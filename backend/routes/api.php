@@ -10,11 +10,20 @@ use App\Modules\Catalog\Controllers\StoreItemController;
 use App\Modules\Catalog\Controllers\SyncItemPackagingController;
 use App\Modules\Catalog\Controllers\UpdateItemController;
 use App\Modules\Factory\Controllers\FactoryListController;
+use App\Modules\Inventory\Controllers\ListItemMovementsController;
 use App\Modules\Parties\Controllers\LastPartyPriceController;
 use App\Modules\Parties\Controllers\ListPartiesController;
 use App\Modules\Parties\Controllers\ShowPartyController;
 use App\Modules\Parties\Controllers\StorePartyController;
 use App\Modules\Parties\Controllers\UpdatePartyController;
+use App\Modules\Production\Controllers\CancelProductionBatchController;
+use App\Modules\Production\Controllers\CancelShopFloorIssueController;
+use App\Modules\Production\Controllers\ListProductionBatchesController;
+use App\Modules\Production\Controllers\ListShopFloorIssuesController;
+use App\Modules\Production\Controllers\ListStockAdjustmentsController;
+use App\Modules\Production\Controllers\StoreProductionBatchController;
+use App\Modules\Production\Controllers\StoreShopFloorIssueController;
+use App\Modules\Production\Controllers\StoreStockAdjustmentController;
 use App\Modules\Purchases\Controllers\CancelPurchaseInvoiceController;
 use App\Modules\Purchases\Controllers\ListPurchaseInvoicesController;
 use App\Modules\Purchases\Controllers\ShowPurchaseInvoiceController;
@@ -42,6 +51,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/items', StoreItemController::class);
             Route::get('/items/{item}', ShowItemController::class);
             Route::put('/items/{item}', UpdateItemController::class);
+            Route::get('/items/{item}/movements', ListItemMovementsController::class);
             Route::put('/items/{item}/packaging', SyncItemPackagingController::class);
 
             Route::get('/parties', ListPartiesController::class);
@@ -54,6 +64,17 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/purchase-invoices', StorePurchaseInvoiceController::class);
             Route::get('/purchase-invoices/{purchaseInvoice}', ShowPurchaseInvoiceController::class);
             Route::post('/purchase-invoices/{purchaseInvoice}/cancel', CancelPurchaseInvoiceController::class);
+
+            Route::get('/production-batches', ListProductionBatchesController::class);
+            Route::post('/production-batches', StoreProductionBatchController::class);
+            Route::post('/production-batches/{productionBatch}/cancel', CancelProductionBatchController::class);
+
+            Route::get('/shop-floor-issues', ListShopFloorIssuesController::class);
+            Route::post('/shop-floor-issues', StoreShopFloorIssueController::class);
+            Route::post('/shop-floor-issues/{shopFloorIssue}/cancel', CancelShopFloorIssueController::class);
+
+            Route::get('/stock-adjustments', ListStockAdjustmentsController::class);
+            Route::post('/stock-adjustments', StoreStockAdjustmentController::class);
         });
     });
 });
