@@ -4,7 +4,17 @@ use App\Modules\Auth\Controllers\LoginController;
 use App\Modules\Auth\Controllers\LogoutController;
 use App\Modules\Auth\Controllers\MeController;
 use App\Modules\Auth\Controllers\UpdatePasswordController;
+use App\Modules\Catalog\Controllers\ListItemsController;
+use App\Modules\Catalog\Controllers\ShowItemController;
+use App\Modules\Catalog\Controllers\StoreItemController;
+use App\Modules\Catalog\Controllers\SyncItemPackagingController;
+use App\Modules\Catalog\Controllers\UpdateItemController;
 use App\Modules\Factory\Controllers\FactoryListController;
+use App\Modules\Parties\Controllers\LastPartyPriceController;
+use App\Modules\Parties\Controllers\ListPartiesController;
+use App\Modules\Parties\Controllers\ShowPartyController;
+use App\Modules\Parties\Controllers\StorePartyController;
+use App\Modules\Parties\Controllers\UpdatePartyController;
 use App\Modules\Settings\Controllers\ShowSettingsController;
 use App\Modules\Settings\Controllers\UpdateSettingsController;
 use Illuminate\Support\Facades\Route;
@@ -23,6 +33,18 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/settings', ShowSettingsController::class);
             Route::put('/settings', UpdateSettingsController::class);
             Route::put('/settings/password', UpdatePasswordController::class);
+
+            Route::get('/items', ListItemsController::class);
+            Route::post('/items', StoreItemController::class);
+            Route::get('/items/{item}', ShowItemController::class);
+            Route::put('/items/{item}', UpdateItemController::class);
+            Route::put('/items/{item}/packaging', SyncItemPackagingController::class);
+
+            Route::get('/parties', ListPartiesController::class);
+            Route::post('/parties', StorePartyController::class);
+            Route::get('/parties/{party}', ShowPartyController::class);
+            Route::put('/parties/{party}', UpdatePartyController::class);
+            Route::get('/parties/{party}/last-price', LastPartyPriceController::class);
         });
     });
 });

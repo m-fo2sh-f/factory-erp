@@ -1,7 +1,9 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { GuestRoute, ProtectedRoute } from '../features/auth/components/RouteGuards'
 import { LoginPage } from '../features/auth/pages/LoginPage'
+import { InventoryPage } from '../features/catalog/pages/InventoryPage'
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage'
+import { PartiesPage } from '../features/parties/pages/PartiesPage'
 import { SettingsPage } from '../features/settings/pages/SettingsPage'
 import { ModulePlaceholder } from '../shared/components/ModulePlaceholder'
 import { FactoryLayout } from './layout/FactoryLayout'
@@ -17,6 +19,8 @@ export function AppRouter() {
       <Route element={<ProtectedRoute />}>
         <Route element={<FactoryLayout />}>
           <Route path="/" element={<DashboardPage />} />
+          <Route path="/parties" element={<PartiesPage />} />
+          <Route path="/inventory" element={<InventoryPage />} />
           {PLANNED_MODULES.map((mod) => (
             <Route
               key={mod.path}
