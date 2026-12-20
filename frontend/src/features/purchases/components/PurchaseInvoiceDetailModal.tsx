@@ -1,9 +1,10 @@
-import { Copy, ReceiptText } from 'lucide-react'
+import { Copy, Printer, ReceiptText } from 'lucide-react'
 import { useState } from 'react'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { compareDecimal } from '../../../shared/utils/decimalCalc'
 import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
+import { AttachmentsPanel } from '../../attachments/components/AttachmentsPanel'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { PURCHASE_STATUS_LABELS, type PurchaseInvoice } from '../types'
 import { CancelInvoiceConfirmPanel } from './CancelInvoiceConfirmPanel'
@@ -111,6 +112,8 @@ export function PurchaseInvoiceDetailModal({
 
         <PurchaseInvoiceTotalsCard invoice={invoice} />
 
+        <AttachmentsPanel attachableType="purchase_invoice" attachableId={invoice.id} />
+
         {invoice.notes ? (
           <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">ملاحظات: {invoice.notes}</p>
         ) : null}
@@ -125,6 +128,14 @@ export function PurchaseInvoiceDetailModal({
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>طباعة A4</span>
+            </button>
             <button
               type="button"
               onClick={() => onCopyReplacement(invoice)}

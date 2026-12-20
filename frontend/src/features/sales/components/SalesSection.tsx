@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Plus, Trash2 } from 'lucide-react'
+import { Copy, Plus, Printer, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { extractApiErrorMessage } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
@@ -14,6 +14,7 @@ import { SelectField } from '../../../shared/components/SelectField'
 import { compareDecimal, mulDecimal, subDecimal, sumDecimal } from '../../../shared/utils/decimalCalc'
 import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { isNonNegativeMoney, isPositiveQty } from '../../../shared/utils/validation'
+import { AttachmentsPanel } from '../../attachments/components/AttachmentsPanel'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
@@ -517,6 +518,8 @@ export function SalesSection() {
               )
             })()}
 
+            <AttachmentsPanel attachableType="sales_invoice" attachableId={selected.id} />
+
             {selected.status === 'posted' && confirmCancel ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
                 <span>سيتم إلغاء الفاتورة وإرجاع البضاعة للمخزن وعكس حساب التاجر.</span>
@@ -528,7 +531,15 @@ export function SalesSection() {
             ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>طباعة A4</span>
+                </button>
                 <button type="button" onClick={() => openNew(selected)} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700">
                   <Copy className="h-3.5 w-3.5" />
                   <span>نسخ كفاتورة جديدة</span>

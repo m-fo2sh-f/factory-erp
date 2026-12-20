@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Analytics\Controllers\AnalyticsSummaryController;
+use App\Modules\Attachments\Controllers\AttachmentsController;
 use App\Modules\Auth\Controllers\LoginController;
 use App\Modules\Auth\Controllers\LogoutController;
 use App\Modules\Auth\Controllers\MeController;
@@ -89,6 +90,11 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/expenses/{expense}/cancel', [ExpensesController::class, 'cancel']);
 
             Route::get('/analytics/summary', AnalyticsSummaryController::class);
+
+            Route::get('/attachments', [AttachmentsController::class, 'index']);
+            Route::post('/attachments', [AttachmentsController::class, 'store']);
+            Route::get('/attachments/{attachment}/file', [AttachmentsController::class, 'file']);
+            Route::delete('/attachments/{attachment}', [AttachmentsController::class, 'destroy']);
 
             Route::get('/purchase-invoices', ListPurchaseInvoicesController::class);
             Route::post('/purchase-invoices', StorePurchaseInvoiceController::class);

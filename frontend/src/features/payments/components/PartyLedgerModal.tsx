@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Printer } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
@@ -230,9 +231,19 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="print-hidden grid grid-cols-2 gap-3">
           <TextInputField id="led_from" label="من تاريخ" type="date" compact dir="ltr" value={from} onChange={setFrom} />
           <TextInputField id="led_to" label="إلى تاريخ" type="date" compact dir="ltr" value={to} onChange={setTo} />
+        </div>
+        <div className="print-hidden flex justify-end">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>طباعة كشف الحساب A4</span>
+          </button>
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200">
