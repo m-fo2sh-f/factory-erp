@@ -1,26 +1,25 @@
-import { AlertTriangle, Box, Pencil } from 'lucide-react'
+import { AlertTriangle, Box, Layers, Pencil } from 'lucide-react'
 import { formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { isZeroDecimalString } from '../../../shared/utils/validation'
-import { ITEM_TYPE_LABELS, ITEM_UNIT_LABELS, type CatalogItem, type ItemUnit } from '../types'
+import {
+  ITEM_SHORT_UNIT_LABELS,
+  ITEM_TYPE_LABELS,
+  ITEM_UNIT_LABELS,
+  type CatalogItem,
+} from '../types'
 
 interface ItemTableProps {
   items: CatalogItem[]
   onEdit: (item: CatalogItem) => void
   onConfigurePackaging: (item: CatalogItem) => void
-}
-
-const SHORT_UNIT: Record<ItemUnit, string> = {
-  kg: 'كيلو',
-  piece: 'قطعة',
-  dozen: 'دستة',
-  pack: 'باكت',
-  cone: 'كونة',
+  onViewLots: (item: CatalogItem) => void
 }
 
 export function ItemTable({
   items,
   onEdit,
   onConfigurePackaging,
+  onViewLots,
 }: ItemTableProps) {
   return (
     <div className="space-y-3">
@@ -29,7 +28,7 @@ export function ItemTable({
         {items.map((item) => {
           const hasDamaged = !isZeroDecimalString(item.damaged_stock)
           const packagingCount = item.packaging_defaults?.length ?? 0
-          const unitWord = SHORT_UNIT[item.unit]
+          const unitWord = ITEM_SHORT_UNIT_LABELS[item.unit]
 
           return (
             <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-4">
@@ -86,6 +85,14 @@ export function ItemTable({
               </div>
 
               <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => onViewLots(item)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>التوريدات</span>
+                </button>
                 {item.type === 'finished' ? (
                   <button
                     type="button"
@@ -127,7 +134,7 @@ export function ItemTable({
               {items.map((item) => {
                 const hasDamaged = !isZeroDecimalString(item.damaged_stock)
                 const packagingCount = item.packaging_defaults?.length ?? 0
-                const unitWord = SHORT_UNIT[item.unit]
+                const unitWord = ITEM_SHORT_UNIT_LABELS[item.unit]
 
                 return (
                   <tr key={item.id} className="hover:bg-slate-50/70">
@@ -198,6 +205,14 @@ export function ItemTable({
 
                     <td className="px-4 py-3 text-left">
                       <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onViewLots(item)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          <span>التوريدات</span>
+                        </button>
                         {item.type === 'finished' ? (
                           <button
                             type="button"

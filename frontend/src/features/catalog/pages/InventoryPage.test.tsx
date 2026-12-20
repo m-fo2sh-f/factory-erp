@@ -17,6 +17,7 @@ vi.mock('../api/catalogApi', async (importOriginal) => {
   return {
     ...actual,
     fetchItems: vi.fn(),
+    fetchItemDetail: vi.fn(),
     createItemRequest: vi.fn(),
     updateItemRequest: vi.fn(),
     syncItemPackagingRequest: vi.fn(),
@@ -312,5 +313,54 @@ describe('InventoryPage', () => {
     expect(screen.getByText('تكلفة تقديرية:')).toBeInTheDocument()
     expect(screen.queryByText('سعر البيع:')).not.toBeInTheDocument()
     expect(screen.getAllByText(/جنيه \/ دستة/).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('opens item lots modal showing supplier provenance, empty state, and error state', async () => {
+    vi.mocked(catalogApi.fetchItemDetail).mockResolvedValueOnce({
+      ...finishedItem,
+      stock_lots: [
+        {
+          id: 1,
+          party_id: 2,
+          supplier_name: 'شركة إيمان وشيرين',
+          source_type: 'purchase',
+          rolls_count: 24,
+          unit_cost: '121.9783',
+          initial_qty: '405.400',
+          remaining_qty: '200.000',
+          received_date: '2026-12-20',
+          notes: null,
+        },
+      ],
+    })
+
+    renderInventory()
+    expect((await screen.findAllByText('بيجامة زرار')).length).toBeGreaterThanOrEqual(1)
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'التوريدات' })[0])
+    expect(await screen.findByText('شركة إيمان وشيرين')).toBeInTheDocument()
+    expect(screen.getByText(/24/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق' }))
+  })
+
+  it('shows empty and error states in item lots modal', async () => {
+    vi.mocked(catalogApi.fetchItemDetail).mockResolvedValueOnce({
+      ...finishedItem,
+      stock_lots: [],
+    })
+
+    renderInventory()
+    expect((await screen.findAllByText('بيجامة زرار')).length).toBeGreaterThanOrEqual(1)
+    fireEvent.click(screen.getAllByRole('button', { name: 'التوريدات' })[0])
+    expect(
+      await screen.findByText('لا توجد دفعات متبقية حالياً لهذا الصنف في المخزن.'),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق' }))
+
+    vi.mocked(catalogApi.fetchItemDetail).mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'التوريدات' })[0])
+    expect(
+      await screen.findByText('تعذر تحميل تفاصيل التوريدات من الكمبيوتر الرئيسي للمصنع'),
+    ).toBeInTheDocument()
   })
 })

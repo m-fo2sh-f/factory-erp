@@ -2,11 +2,20 @@ import { apiClient } from '../../../shared/api/client'
 import type { ApiEnvelope, PaginatedWithSummaryEnvelope } from '../../../shared/api/types'
 import type {
   CatalogItem,
+  CatalogItemDetail,
   ItemListFilters,
   ItemsSummary,
   PackagingEntryPayload,
   SaveItemPayload,
 } from '../types'
+
+export async function fetchItemDetail(
+  id: number,
+  signal?: AbortSignal,
+): Promise<CatalogItemDetail> {
+  const response = await apiClient.get<ApiEnvelope<CatalogItemDetail>>(`/items/${id}`, { signal })
+  return response.data.data
+}
 
 export async function fetchItems(
   filters: ItemListFilters,

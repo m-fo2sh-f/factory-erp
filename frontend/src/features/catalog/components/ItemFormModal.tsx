@@ -5,6 +5,7 @@ import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { FieldHint, SelectField } from '../../../shared/components/SelectField'
 import { useItemForm } from '../hooks/useItemForm'
 import {
+  ITEM_SHORT_UNIT_LABELS,
   ITEM_TYPE_LABELS,
   ITEM_UNIT_LABELS,
   type CatalogItem,
@@ -27,14 +28,6 @@ const ITEM_UNIT_OPTIONS = (Object.entries(ITEM_UNIT_LABELS) as [ItemUnit, string
   ([value, label]) => ({ value, label }),
 )
 
-const SHORT_UNIT_LABEL: Record<ItemUnit, string> = {
-  kg: 'كيلو',
-  piece: 'قطعة',
-  dozen: 'دستة',
-  pack: 'باكت',
-  cone: 'كونة',
-}
-
 export function ItemFormModal({
   defaultType,
   editingItem,
@@ -42,7 +35,7 @@ export function ItemFormModal({
   onSaved,
 }: ItemFormModalProps) {
   const vm = useItemForm(defaultType, editingItem, onSaved)
-  const unitWord = SHORT_UNIT_LABEL[vm.unit]
+  const unitWord = ITEM_SHORT_UNIT_LABELS[vm.unit]
 
   return (
     <ModalDialog
