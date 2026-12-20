@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Parties\Services;
+
+use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
+use App\Modules\Parties\Contracts\PartyLedgerInterface;
+use App\Modules\Parties\Models\Party;
+use App\Modules\Parties\Models\PartyLedgerEntry;
+use App\Support\Math\DecimalMath;
+use Illuminate\Validation\ValidationException;
+
+final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
+{
+    public function __construct(
+        private readonly PartyLedgerInterface $ledger,
+    ) {}
+
+    public function recordInitial(int $partyId, string $openingBalance, ?int $userId): void
+    {
+        $normalized = DecimalMath::money($openingBalance);
+        if (DecimalMath::isZero($normalized)) {
+            return;
+        }
+
+        $today = now()->toDateString();
+
+        if (DecimalMath::isPositive($normalized)) {
+            $this->ledger->appendEntry(
+                partyId: $partyId,
+                entryType: 'opening_balance',
+                transactionDate: $today,
+                addition: $normalized,
+                deduction: '0.00',
+                description: 'رصيد أول المدة',
+                referenceType: 'party',
+                referenceId: $partyId,
+                createdBy: $userId,
+            );
+
+            return;
+        }
+
+        $this->ledger->appendEntry(
+            partyId: $partyId,
+            entryType: 'opening_balance',
+            transactionDate: $today,
+            addition: '0.00',
+            deduction: DecimalMath::subMoney('0.00', $normalized),
+            description: 'رصيد أول المدة (دائن)',
+            referenceType: 'party',
+            referenceId: $partyId,
+            createdBy: $userId,
+        );
+    }
+
+    public function replaceBeforeTransactions(Party $lockedParty, string $newOpening, ?int $userId): void
+    {
+        $hasTransactions = PartyLedgerEntry::query()
+            ->where('party_id', $lockedParty->id)
+            ->where('entry_type', '!=', 'opening_balance')
+            ->exists();
+
+        if ($hasTransactions) {
+            throw ValidationException::withMessages([
+                'opening_balance' => ['لا يمكن تعديل رصيد أول المدة بعد وجود فواتير أو دفعات مسجلة على هذا الحساب'],
+            ]);
+        }
+
+        PartyLedgerEntry::query()
+            ->where('party_id', $lockedParty->id)
+            ->where('entry_type', 'opening_balance')
+            ->delete();
+
+        $normalized = DecimalMath::money($newOpening);
+        $lockedParty->update([
+            'opening_balance' => $normalized,
+            'current_balance' => '0.00',
+        ]);
+
+        $this->recordInitial($lockedParty->id, $normalized, $userId);
+    }
+}

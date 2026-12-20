@@ -70,7 +70,7 @@
 | `source_type` | `ENUM('purchase','opening','production','sales_return','adjustment')` | مصدر الدفعة |
 | `source_id` | `BIGINT UNSIGNED NULL` | معرف السجل المنشئ للدفعة |
 | `rolls_count` | `INT UNSIGNED NULL` | عدد الأتواب (للقماش) |
-| `unit_cost` | `DECIMAL(12,2)` | تكلفة الوحدة الفعلية لهذه الدفعة |
+| `unit_cost` | `DECIMAL(14,4)` | تكلفة الوحدة الفعلية لهذه الدفعة (بدقة 4 أرقام للمستلزمات الصغيرة) |
 | `initial_qty` | `DECIMAL(12,3)` | الكمية الأصلية الداخلة |
 | `remaining_qty` | `DECIMAL(12,3)` | الرصيد المتبقي حالياً من هذه الدفعة |
 | `received_date` | `DATE` | تاريخ الاستلام/الإنتاج (أساس الـ FIFO) |
@@ -86,7 +86,7 @@
 | `allocatable_id` | `BIGINT UNSIGNED` | |
 | `stock_lot_id` | `FK -> stock_lots.id` | |
 | `quantity` | `DECIMAL(12,3)` | الكمية المسحوبة من هذه الدفعة |
-| `unit_cost` | `DECIMAL(12,2)` | تكلفة الوحدة في الدفعة وقت السحب |
+| `unit_cost` | `DECIMAL(14,4)` | تكلفة الوحدة في الدفعة وقت السحب |
 | `created_at` | `TIMESTAMP` | |
 | **Index** | `(allocatable_type, allocatable_id)` | |
 
@@ -99,7 +99,7 @@
 | `stock_bucket` | `ENUM('normal','damaged') DEFAULT 'normal'` | المخزن السليم أم التوالف |
 | `direction` | `ENUM('in','out')` | وارد / منصرف |
 | `quantity` | `DECIMAL(12,3)` | |
-| `unit_cost` | `DECIMAL(12,2)` | |
+| `unit_cost` | `DECIMAL(14,4)` | |
 | `stock_after` | `DECIMAL(12,3)` | الرصيد في نفس الـ Bucket بعد الحركة |
 | `reference_type` | `VARCHAR(80)` | |
 | `reference_id` | `BIGINT UNSIGNED` | |
@@ -142,6 +142,8 @@
 | `status` | `ENUM('cleared','pending','bounced','cancelled') DEFAULT 'cleared'` | الشيك الآجل يبدأ `pending` ولا يخصم الرصيد حتى يُؤكد يدوياً |
 | `payment_date` | `DATE` | |
 | `cleared_at` | `TIMESTAMP NULL` | وقت تأكيد تحصيل الشيك |
+| `reference_type` | `VARCHAR(80) NULL` | ربط اختياري بفاتورة/مرتجع نشأت منه الدفعة |
+| `reference_id` | `BIGINT UNSIGNED NULL` | معرف الفاتورة أو المرتجع |
 | `notes` | `VARCHAR(255) NULL` | |
 | `created_by` | `FK -> users.id` | |
 | `created_at`, `updated_at` | `TIMESTAMP` | |
@@ -243,7 +245,7 @@
 | `produced_quantity` | `DECIMAL(12,3)` | الكمية المنتجة بوحدة الصنف (دستة أو قطعة) |
 | `waste_kg` | `DECIMAL(12,3) DEFAULT 0.000` | هالك القصاقيص |
 | `total_material_cost` | `DECIMAL(12,2) DEFAULT 0.00` | مجموع تكلفة الخامات المسحوبة |
-| `unit_cost` | `DECIMAL(12,2) DEFAULT 0.00` | تكلفة الوحدة التامة من الخام |
+| `unit_cost` | `DECIMAL(14,4) DEFAULT 0.0000` | تكلفة الوحدة التامة من الخام |
 | `batch_date` | `DATE` | |
 | `status` | `ENUM('posted','cancelled') DEFAULT 'posted'` | |
 | `notes` | `TEXT NULL` | |
@@ -275,22 +277,32 @@
 | `system_qty_before` | `DECIMAL(12,3)` | الرصيد قبل التسوية |
 | `actual_qty_after` | `DECIMAL(12,3)` | الرصيد الفعلي بعد التسوية |
 | `diff_qty` | `DECIMAL(12,3)` | الفرق (`+` أو `-`) |
-| `unit_cost` | `DECIMAL(12,2) DEFAULT 0.00` | |
+| `unit_cost` | `DECIMAL(14,4) DEFAULT 0.0000` | |
+| `total_cost` | `DECIMAL(12,2) DEFAULT 0.00` | |
 | `party_id` | `FK -> parties.id NULL` | مورد اختياري في الرصيد الافتتاحي |
 | `adjustment_date` | `DATE` | |
+| `status` | `ENUM('posted','cancelled') DEFAULT 'posted'` | |
 | `notes` | `VARCHAR(255) NULL` | |
 | `created_by` | `FK -> users.id` | |
-| `created_at` | `TIMESTAMP` | |
+| `created_at`, `updated_at` | `TIMESTAMP` | |
+
+### 19. `number_sequences` (تسلسل أرقام الفواتير والسندات بدون تضارب)
+| العمود | النوع | الملاحظات |
+| :--- | :--- | :--- |
+| `key` | `VARCHAR(60) PK` | مثل `sales_invoice`, `purchase_invoice`, `payment`, `return`, `batch` |
+| `prefix` | `VARCHAR(20)` | |
+| `last_number` | `BIGINT UNSIGNED DEFAULT 0` | يُقفل بـ `lockForUpdate()` عند التوليد |
+| `updated_at` | `TIMESTAMP` | |
 
 ---
 
 ## المجموعة 6: المرتجعات والمصروفات والمرفقات
 
-### 19. `returns` & `return_items`
+### 20. `returns` & `return_items`
 - `returns`: `id, return_number (UNIQUE), type ENUM('sales_return','purchase_return'), party_id, original_invoice_id NULL, return_date, total_amount DECIMAL(12,2), refunded_amount DECIMAL(12,2) DEFAULT 0, status ENUM('posted','cancelled'), notes, created_by, timestamps`
 - `return_items`: `id, return_id, item_id, quantity DECIMAL(12,3), unit_price DECIMAL(12,2), subtotal DECIMAL(12,2), condition ENUM('good','damaged') DEFAULT 'good', stock_lot_id NULL`
 
-### 20. `expenses` (المصروفات اليومية والرواتب)
+### 21. `expenses` (المصروفات اليومية والرواتب)
 | العمود | النوع | الملاحظات |
 | :--- | :--- | :--- |
 | `id` | `BIGINT UNSIGNED PK` | |
@@ -304,7 +316,7 @@
 | `created_by` | `FK -> users.id` | |
 | `created_at`, `updated_at` | `TIMESTAMP` | |
 
-### 21. `attachments` (صور الفواتير والشيكات والإيصالات من الموبايل)
+### 22. `attachments` (صور الفواتير والشيكات والإيصالات من الموبايل)
 | العمود | النوع | الملاحظات |
 | :--- | :--- | :--- |
 | `id` | `BIGINT UNSIGNED PK` | |

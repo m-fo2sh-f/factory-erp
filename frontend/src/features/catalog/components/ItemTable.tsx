@@ -1,0 +1,265 @@
+import { AlertTriangle, Box, History, Layers, Pencil } from 'lucide-react'
+import { formatMoney, formatQty } from '../../../shared/utils/formatters'
+import { isZeroDecimalString } from '../../../shared/utils/validation'
+import {
+  ITEM_SHORT_UNIT_LABELS,
+  ITEM_TYPE_LABELS,
+  ITEM_UNIT_LABELS,
+  type CatalogItem,
+} from '../types'
+
+interface ItemTableProps {
+  items: CatalogItem[]
+  onEdit: (item: CatalogItem) => void
+  onConfigurePackaging: (item: CatalogItem) => void
+  onViewLots: (item: CatalogItem) => void
+  onViewMovements: (item: CatalogItem) => void
+}
+
+export function ItemTable({
+  items,
+  onEdit,
+  onConfigurePackaging,
+  onViewLots,
+  onViewMovements,
+}: ItemTableProps) {
+  return (
+    <div className="space-y-3">
+      {/* Mobile Card List */}
+      <div className="space-y-3 md:hidden">
+        {items.map((item) => {
+          const hasDamaged = !isZeroDecimalString(item.damaged_stock)
+          const packagingCount = item.packaging_defaults?.length ?? 0
+          const unitWord = ITEM_SHORT_UNIT_LABELS[item.unit]
+
+          return (
+            <div key={item.id} className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-bold text-slate-900">{item.name}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {ITEM_TYPE_LABELS[item.type]} • {ITEM_UNIT_LABELS[item.unit]}
+                  </p>
+                </div>
+                {item.is_low_stock ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>نواقص</span>
+                  </span>
+                ) : !item.is_active ? (
+                  <span className="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                    موقوف
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
+                <div>
+                  <span className="text-slate-500">الرصيد الحالي:</span>
+                  <p className="text-sm font-bold text-slate-900">
+                    <span className="num-ltr">{formatQty(item.current_stock)}</span> {unitWord}
+                  </p>
+                  {hasDamaged ? (
+                    <p className="text-[11px] text-amber-800">
+                      توالف: <span className="num-ltr font-semibold">{formatQty(item.damaged_stock)}</span> {unitWord}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="text-left">
+                  <span className="text-slate-500">
+                    {item.type === 'finished'
+                      ? item.default_sale_price
+                        ? 'سعر البيع:'
+                        : 'تكلفة تقديرية:'
+                      : 'سعر الشراء:'}
+                  </span>
+                  <p className="text-sm font-bold text-slate-900">
+                    <span className="num-ltr">
+                      {formatMoney(
+                        item.type === 'finished' && item.default_sale_price
+                          ? item.default_sale_price
+                          : item.default_cost_price,
+                      )}
+                    </span>{' '}
+                    جنيه / {unitWord}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => onViewLots(item)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  <span>التوريدات</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onViewMovements(item)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>الحركة</span>
+                </button>
+                {item.type === 'finished' ? (
+                  <button
+                    type="button"
+                    onClick={() => onConfigurePackaging(item)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                  >
+                    <Box className="h-3.5 w-3.5" />
+                    <span>التغليف{packagingCount > 0 ? ` (${packagingCount})` : ''}</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onEdit(item)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>تعديل</span>
+                </button>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white md:block">
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+              <tr>
+                <th className="px-4 py-3">الصنف</th>
+                <th className="px-4 py-3">النوع والوحدة</th>
+                <th className="px-4 py-3">الرصيد الحالي</th>
+                <th className="px-4 py-3">الأسعار الافتراضية</th>
+                <th className="px-4 py-3 text-left">إجراء</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {items.map((item) => {
+                const hasDamaged = !isZeroDecimalString(item.damaged_stock)
+                const packagingCount = item.packaging_defaults?.length ?? 0
+                const unitWord = ITEM_SHORT_UNIT_LABELS[item.unit]
+
+                return (
+                  <tr key={item.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900">{item.name}</span>
+                        {!item.is_active ? (
+                          <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                            موقوف
+                          </span>
+                        ) : null}
+                      </div>
+                      {item.description ? (
+                        <p className="mt-0.5 text-xs text-slate-500">{item.description}</p>
+                      ) : null}
+                    </td>
+
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      <p className="font-semibold">{ITEM_TYPE_LABELS[item.type]}</p>
+                      <p className="text-slate-500">{ITEM_UNIT_LABELS[item.unit]}</p>
+                    </td>
+
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-900">
+                          <span className="num-ltr">{formatQty(item.current_stock)}</span>{' '}
+                          <span className="text-xs font-medium text-slate-600">{unitWord}</span>
+                        </span>
+                        {item.is_low_stock ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>قارب على النفاد</span>
+                          </span>
+                        ) : null}
+                      </div>
+                      {hasDamaged ? (
+                        <p className="mt-0.5 text-[11px] text-amber-800">
+                          توالف / فرز تاني:{' '}
+                          <span className="num-ltr font-semibold">{formatQty(item.damaged_stock)}</span>{' '}
+                          {unitWord}
+                        </p>
+                      ) : !isZeroDecimalString(item.min_stock) ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          حد التنبيه: <span className="num-ltr">{formatQty(item.min_stock)}</span>{' '}
+                          {unitWord}
+                        </p>
+                      ) : null}
+                    </td>
+
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      <p>
+                        {item.type === 'finished' ? 'تكلفة:' : 'شراء:'}{' '}
+                        <span className="num-ltr font-semibold">
+                          {formatMoney(item.default_cost_price)}
+                        </span>{' '}
+                        جنيه / {unitWord}
+                      </p>
+                      {item.type === 'finished' && item.default_sale_price ? (
+                        <p className="text-slate-600">
+                          بيع:{' '}
+                          <span className="num-ltr font-semibold">
+                            {formatMoney(item.default_sale_price)}
+                          </span>{' '}
+                          جنيه / {unitWord}
+                        </p>
+                      ) : null}
+                    </td>
+
+                    <td className="px-4 py-3 text-left">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onViewLots(item)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          <span>التوريدات</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onViewMovements(item)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                          <span>الحركة</span>
+                        </button>
+                        {item.type === 'finished' ? (
+                          <button
+                            type="button"
+                            onClick={() => onConfigurePackaging(item)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                          >
+                            <Box className="h-3.5 w-3.5" />
+                            <span>
+                              التغليف{packagingCount > 0 ? ` (${packagingCount})` : ''}
+                            </span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => onEdit(item)}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>تعديل</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}
