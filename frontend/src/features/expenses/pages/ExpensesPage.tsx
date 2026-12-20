@@ -1,0 +1,205 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
+import type { PaginatedWithSummaryEnvelope } from '../../../shared/api/types'
+import { AlertBanner } from '../../../shared/components/AlertBanner'
+import { EmptyState } from '../../../shared/components/EmptyState'
+import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
+import { ModalDialog } from '../../../shared/components/ModalDialog'
+import { ModalFormActions } from '../../../shared/components/ModalFormActions'
+import { PageHeader } from '../../../shared/components/PageHeader'
+import { SelectField } from '../../../shared/components/SelectField'
+import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
+import { isPositiveQty } from '../../../shared/utils/validation'
+import { useAuth } from '../../auth/hooks/useAuth'
+import { todayIso } from '../../purchases/utils/purchaseCalculations'
+
+type ExpenseCategory = 'salaries' | 'electricity' | 'rent' | 'transport' | 'maintenance' | 'other'
+
+const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  salaries: 'رواتب وعمالة',
+  electricity: 'كهرباء ومياه',
+  rent: 'إيجار',
+  transport: 'نقل ومشال',
+  maintenance: 'صيانة ماكينات',
+  other: 'نثريات وأخرى',
+}
+
+interface ExpenseRow {
+  id: number
+  expense_number: string
+  expense_date: string
+  category: ExpenseCategory
+  description: string
+  amount: string
+  status: 'posted' | 'cancelled'
+  notes: string | null
+}
+
+export function ExpensesPage() {
+  const queryClient = useQueryClient()
+  const { factoryKey } = useAuth()
+  const [modalOpen, setModalOpen] = useState(false)
+  const [banner, setBanner] = useState<string | null>(null)
+  const [expenseDate, setExpenseDate] = useState(todayIso())
+  const [category, setCategory] = useState<ExpenseCategory>('salaries')
+  const [description, setDescription] = useState('')
+  const [amount, setAmount] = useState('')
+  const [notes, setNotes] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const query = useQuery({
+    queryKey: ['expenses', factoryKey],
+    queryFn: async ({ signal }) => {
+      const res = await apiClient.get<
+        PaginatedWithSummaryEnvelope<ExpenseRow, { total_posted_amount: string }>
+      >('/expenses', { params: { per_page: 50 }, signal })
+      return res.data
+    },
+    enabled: Boolean(factoryKey),
+  })
+
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['expenses', factoryKey] }),
+      queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
+    ])
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiClient.post('/expenses', {
+        expense_date: expenseDate,
+        category,
+        description: description.trim(),
+        amount: amount.trim(),
+        notes: notes.trim() || null,
+      }),
+    onSuccess: async () => {
+      await invalidate()
+      setModalOpen(false)
+      setBanner('تم تسجيل المصروف بنجاح')
+    },
+    onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ المصروف')),
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => apiClient.post(`/expenses/${id}/cancel`),
+    onSuccess: async () => {
+      await invalidate()
+      setBanner('تم إلغاء المصروف بنجاح')
+    },
+  })
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    setFormError(null)
+    if (!description.trim()) return setFormError('يرجى كتابة بيان المصروف')
+    if (!isPositiveQty(amount)) return setFormError('يرجى إدخال مبلغ صحيح أكبر من صفر')
+    createMutation.mutate()
+  }
+
+  const rows = query.data?.data ?? []
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="المصروفات اليومية والرواتب"
+        description="تسجيل مصاريف العمالة والكهرباء والإيجار والنقل والصيانة لتظهر في صافي الربح."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              setDescription('')
+              setAmount('')
+              setNotes('')
+              setFormError(null)
+              setModalOpen(true)
+            }}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#162D4A]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>تسجيل مصروف</span>
+          </button>
+        }
+      />
+
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <p className="text-xs font-medium text-slate-600">إجمالي المصروفات المعتمدة</p>
+        <p className="mt-1 text-xl font-bold text-slate-900">
+          <span className="num-ltr">{formatMoney(query.data?.summary?.total_posted_amount ?? '0.00')}</span>{' '}
+          <span className="text-xs font-medium text-slate-500">جنيه</span>
+        </p>
+      </div>
+
+      {banner ? <AlertBanner variant="success" message={banner} /> : null}
+
+      {query.isLoading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+          جاري تحميل المصروفات...
+        </div>
+      ) : rows.length === 0 ? (
+        <EmptyState
+          title="لا توجد مصروفات مسجلة بعد"
+          description="سجل الرواتب والكهرباء والنقل ليحسب البرنامج صافي الربح الحقيقي."
+        />
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((e) => (
+            <div key={e.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+              <div>
+                <p className="font-bold text-slate-900">{e.description}</p>
+                <p className="text-xs text-slate-500">
+                  {CATEGORY_LABELS[e.category]} • <span className="num-ltr">{formatArabicDate(e.expense_date)}</span>
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <p className="font-bold text-slate-900">
+                  <span className="num-ltr">{formatMoney(e.amount)}</span> جنيه
+                </p>
+                {e.status === 'posted' ? (
+                  <button
+                    type="button"
+                    onClick={() => cancelMutation.mutate(e.id)}
+                    className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700"
+                  >
+                    إلغاء
+                  </button>
+                ) : (
+                  <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                    ملغي
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {modalOpen ? (
+        <ModalDialog title="تسجيل مصروف جديد" onClose={() => setModalOpen(false)}>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {formError ? <AlertBanner variant="error" message={formError} /> : null}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <SelectField
+                id="exp_cat"
+                label="البند"
+                value={category}
+                onChange={(v) => setCategory(v as ExpenseCategory)}
+                options={(Object.entries(CATEGORY_LABELS) as [ExpenseCategory, string][]).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+              />
+              <TextInputField id="exp_date" label="التاريخ" type="date" dir="ltr" value={expenseDate} onChange={setExpenseDate} />
+            </div>
+            <TextInputField id="exp_desc" label="البيان" value={description} onChange={setDescription} placeholder="مثال: يومية عمال التقفيل" />
+            <TextInputField id="exp_amount" label="المبلغ (جنيه)" inputMode="decimal" dir="auto" value={amount} onChange={setAmount} />
+            <TextAreaField id="exp_notes" label="ملاحظات (اختياري)" value={notes} onChange={setNotes} />
+            <ModalFormActions onCancel={() => setModalOpen(false)} isSaving={createMutation.isPending} saveLabel="حفظ المصروف" />
+          </form>
+        </ModalDialog>
+      ) : null}
+    </div>
+  )
+}

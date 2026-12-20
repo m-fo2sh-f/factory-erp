@@ -6,6 +6,7 @@ import { FilterTabs } from '../../../shared/components/FilterTabs'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SearchInput } from '../../../shared/components/SearchInput'
+import { PartyLedgerModal } from '../../payments/components/PartyLedgerModal'
 import { PartyFormModal } from '../components/PartyFormModal'
 import { PartyTable } from '../components/PartyTable'
 import { usePartiesQuery } from '../hooks/usePartiesQuery'
@@ -19,6 +20,7 @@ export function PartiesPage() {
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [editingParty, setEditingParty] = useState<PartyItem | null>(null)
+  const [ledgerParty, setLedgerParty] = useState<PartyItem | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
 
   const query = usePartiesQuery({
@@ -180,7 +182,7 @@ export function PartiesPage() {
         )
       ) : (
         <>
-          <PartyTable parties={parties} onEdit={openEdit} />
+          <PartyTable parties={parties} onEdit={openEdit} onOpenLedger={setLedgerParty} />
           <PaginationControls meta={query.data?.meta} onPageChange={setPage} />
         </>
       )}
@@ -192,6 +194,14 @@ export function PartiesPage() {
           editingParty={editingParty}
           onClose={() => setModalOpen(false)}
           onSaved={handleSaved}
+        />
+      ) : null}
+
+      {ledgerParty ? (
+        <PartyLedgerModal
+          key={`ledger-${ledgerParty.id}`}
+          party={ledgerParty}
+          onClose={() => setLedgerParty(null)}
         />
       ) : null}
     </div>

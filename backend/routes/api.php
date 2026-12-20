@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Analytics\Controllers\AnalyticsSummaryController;
 use App\Modules\Auth\Controllers\LoginController;
 use App\Modules\Auth\Controllers\LogoutController;
 use App\Modules\Auth\Controllers\MeController;
@@ -9,13 +10,20 @@ use App\Modules\Catalog\Controllers\ShowItemController;
 use App\Modules\Catalog\Controllers\StoreItemController;
 use App\Modules\Catalog\Controllers\SyncItemPackagingController;
 use App\Modules\Catalog\Controllers\UpdateItemController;
+use App\Modules\Expenses\Controllers\ExpensesController;
 use App\Modules\Factory\Controllers\FactoryListController;
 use App\Modules\Inventory\Controllers\ListItemMovementsController;
 use App\Modules\Parties\Controllers\LastPartyPriceController;
 use App\Modules\Parties\Controllers\ListPartiesController;
+use App\Modules\Parties\Controllers\PartyLedgerStatementController;
 use App\Modules\Parties\Controllers\ShowPartyController;
 use App\Modules\Parties\Controllers\StorePartyController;
 use App\Modules\Parties\Controllers\UpdatePartyController;
+use App\Modules\Payments\Controllers\BouncePaymentController;
+use App\Modules\Payments\Controllers\CancelPaymentController;
+use App\Modules\Payments\Controllers\ClearPaymentController;
+use App\Modules\Payments\Controllers\ListPaymentsController;
+use App\Modules\Payments\Controllers\StorePaymentController;
 use App\Modules\Production\Controllers\CancelProductionBatchController;
 use App\Modules\Production\Controllers\CancelShopFloorIssueController;
 use App\Modules\Production\Controllers\ListProductionBatchesController;
@@ -28,6 +36,7 @@ use App\Modules\Purchases\Controllers\CancelPurchaseInvoiceController;
 use App\Modules\Purchases\Controllers\ListPurchaseInvoicesController;
 use App\Modules\Purchases\Controllers\ShowPurchaseInvoiceController;
 use App\Modules\Purchases\Controllers\StorePurchaseInvoiceController;
+use App\Modules\Returns\Controllers\ReturnsController;
 use App\Modules\Sales\Controllers\CancelSalesInvoiceController;
 use App\Modules\Sales\Controllers\ListSalesInvoicesController;
 use App\Modules\Sales\Controllers\ShowSalesInvoiceController;
@@ -63,6 +72,23 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/parties/{party}', ShowPartyController::class);
             Route::put('/parties/{party}', UpdatePartyController::class);
             Route::get('/parties/{party}/last-price', LastPartyPriceController::class);
+            Route::get('/parties/{party}/ledger', PartyLedgerStatementController::class);
+
+            Route::get('/payments', ListPaymentsController::class);
+            Route::post('/payments', StorePaymentController::class);
+            Route::post('/payments/{payment}/clear', ClearPaymentController::class);
+            Route::post('/payments/{payment}/bounce', BouncePaymentController::class);
+            Route::post('/payments/{payment}/cancel', CancelPaymentController::class);
+
+            Route::get('/returns', [ReturnsController::class, 'index']);
+            Route::post('/returns', [ReturnsController::class, 'store']);
+            Route::post('/returns/{return}/cancel', [ReturnsController::class, 'cancel']);
+
+            Route::get('/expenses', [ExpensesController::class, 'index']);
+            Route::post('/expenses', [ExpensesController::class, 'store']);
+            Route::post('/expenses/{expense}/cancel', [ExpensesController::class, 'cancel']);
+
+            Route::get('/analytics/summary', AnalyticsSummaryController::class);
 
             Route::get('/purchase-invoices', ListPurchaseInvoicesController::class);
             Route::post('/purchase-invoices', StorePurchaseInvoiceController::class);
