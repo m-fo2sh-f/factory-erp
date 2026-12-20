@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { FilterTabs } from '../../../shared/components/FilterTabs'
-import { ModulePlaceholder } from '../../../shared/components/ModulePlaceholder'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { PurchasesSection } from '../../purchases/components/PurchasesSection'
+import { SalesSection } from '../../sales/components/SalesSection'
 
 type InvoiceTab = 'purchases' | 'sales'
 
@@ -26,19 +26,7 @@ export function InvoicesPage() {
         ]}
       />
 
-      {activeTab === 'purchases' ? (
-        <PurchasesSection />
-      ) : (
-        <ModulePlaceholder
-          title="فواتير التجار (مبيعات)"
-          description="شاشة فواتير البيع بالدستة والقطعة وحساب الأرصدة وتكلفة البضاعة المباعة."
-          plannedItems={[
-            'اختيار التاجر وإظهار آخر سعر باع به المصنع لنفس الموديل تلقائياً',
-            'إدخال عدد الطرود وكسور الدستة مثل 7.5 دستة والخصم والمدفوع الآن',
-            'خصم تلقائي من دفعات المخزن السليم أو الفرز التاني مع منع البيع بالسالب',
-          ]}
-        />
-      )}
+      {activeTab === 'purchases' ? <PurchasesSection /> : <SalesSection />}
     </div>
   )
 }

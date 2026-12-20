@@ -28,6 +28,10 @@ use App\Modules\Purchases\Controllers\CancelPurchaseInvoiceController;
 use App\Modules\Purchases\Controllers\ListPurchaseInvoicesController;
 use App\Modules\Purchases\Controllers\ShowPurchaseInvoiceController;
 use App\Modules\Purchases\Controllers\StorePurchaseInvoiceController;
+use App\Modules\Sales\Controllers\CancelSalesInvoiceController;
+use App\Modules\Sales\Controllers\ListSalesInvoicesController;
+use App\Modules\Sales\Controllers\ShowSalesInvoiceController;
+use App\Modules\Sales\Controllers\StoreSalesInvoiceController;
 use App\Modules\Settings\Controllers\ShowSettingsController;
 use App\Modules\Settings\Controllers\UpdateSettingsController;
 use Illuminate\Support\Facades\Route;
@@ -64,6 +68,11 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/purchase-invoices', StorePurchaseInvoiceController::class);
             Route::get('/purchase-invoices/{purchaseInvoice}', ShowPurchaseInvoiceController::class);
             Route::post('/purchase-invoices/{purchaseInvoice}/cancel', CancelPurchaseInvoiceController::class);
+
+            Route::get('/sales-invoices', ListSalesInvoicesController::class);
+            Route::post('/sales-invoices', StoreSalesInvoiceController::class);
+            Route::get('/sales-invoices/{salesInvoice}', ShowSalesInvoiceController::class);
+            Route::post('/sales-invoices/{salesInvoice}/cancel', CancelSalesInvoiceController::class);
 
             Route::get('/production-batches', ListProductionBatchesController::class);
             Route::post('/production-batches', StoreProductionBatchController::class);

@@ -38,6 +38,8 @@ use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Payments\Services\PaymentRecorderService;
 use App\Modules\Purchases\Contracts\PurchasePriceReaderInterface;
 use App\Modules\Purchases\Services\EloquentPurchasePriceReader;
+use App\Modules\Sales\Contracts\SalesPriceReaderInterface;
+use App\Modules\Sales\Services\EloquentSalesPriceReader;
 use App\Modules\Settings\Actions\GetFactorySettingsAction;
 use App\Modules\Settings\Actions\SeedFactorySettingsAction;
 use App\Modules\Settings\Contracts\FactorySettingsProviderInterface;
@@ -62,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(OpeningBalanceManagerInterface::class, OpeningBalanceLedgerWriter::class);
         $this->app->scoped(ItemPriceReaderInterface::class, EloquentItemPriceReader::class);
         $this->app->scoped(PurchasePriceReaderInterface::class, EloquentPurchasePriceReader::class);
+        $this->app->scoped(SalesPriceReaderInterface::class, EloquentSalesPriceReader::class);
         $this->app->scoped(PaymentRecorderInterface::class, PaymentRecorderService::class);
         $this->app->scoped(StockLotQueryInterface::class, StockLotQueryService::class);
         $this->app->scoped(StockLotReceiverInterface::class, ReceiveStockLotService::class);
