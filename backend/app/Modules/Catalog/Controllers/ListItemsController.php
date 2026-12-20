@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Controllers;
 
 use App\Modules\Catalog\Actions\ListItemsAction;
+use App\Modules\Catalog\Requests\ListItemsRequest;
 use App\Modules\Catalog\Resources\ItemResource;
+use App\Support\Http\ApiResponse;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 final class ListItemsController
 {
@@ -15,28 +16,24 @@ final class ListItemsController
         private readonly ListItemsAction $action,
     ) {}
 
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(ListItemsRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+
         $result = $this->action->execute([
-            'type' => $request->query('type'),
-            'search' => $request->query('search'),
+            'type' => $validated['type'] ?? null,
+            'search' => $validated['search'] ?? null,
             'low_stock' => $request->boolean('low_stock'),
             'active_only' => $request->boolean('active_only'),
-            'per_page' => (int) $request->query('per_page', '25'),
+            'per_page' => isset($validated['per_page']) ? (int) $validated['per_page'] : 25,
         ]);
 
         $paginator = $result['paginator'];
 
-        return response()->json([
-            'success' => true,
-            'data' => ItemResource::collection($paginator->items()),
-            'summary' => $result['summary'],
-            'meta' => [
-                'current_page' => $paginator->currentPage(),
-                'last_page' => $paginator->lastPage(),
-                'per_page' => $paginator->perPage(),
-                'total' => $paginator->total(),
-            ],
-        ]);
+        return ApiResponse::paginated(
+            $paginator,
+            ItemResource::collection($paginator->items()),
+            ['summary' => $result['summary']],
+        );
     }
 }

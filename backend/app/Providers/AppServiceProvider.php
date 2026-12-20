@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Modules\Auth\Actions\SeedFactoryOwnerAction;
 use App\Modules\Auth\Models\User;
+use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
+use App\Modules\Catalog\Services\EloquentItemPriceReader;
 use App\Modules\Factory\Console\MigrateFactoriesCommand;
 use App\Modules\Factory\Console\SeedFactoriesCommand;
 use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
@@ -18,14 +20,18 @@ use App\Modules\Factory\Services\FactoryConnectionSwitcher;
 use App\Modules\Factory\Services\FactoryContext;
 use App\Modules\Factory\Services\FactoryDatabaseProvisioner;
 use App\Modules\Factory\Services\FactorySeedingOrchestrator;
+use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Contracts\PartyLastPriceResolverInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Services\DefaultPartyLastPriceResolver;
+use App\Modules\Parties\Services\OpeningBalanceLedgerWriter;
 use App\Modules\Parties\Services\PartyLedgerService;
 use App\Modules\Settings\Actions\GetFactorySettingsAction;
 use App\Modules\Settings\Actions\SeedFactorySettingsAction;
 use App\Modules\Settings\Contracts\FactorySettingsProviderInterface;
 use App\Modules\Settings\Services\DatabaseFactoryDisplayProfileReader;
+use App\Support\Sequences\NumberSequenceInterface;
+use App\Support\Sequences\NumberSequenceService;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
@@ -41,7 +47,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(FactoryDisplayProfileReaderInterface::class, DatabaseFactoryDisplayProfileReader::class);
         $this->app->scoped(FactorySettingsProviderInterface::class, GetFactorySettingsAction::class);
         $this->app->scoped(PartyLedgerInterface::class, PartyLedgerService::class);
+        $this->app->scoped(OpeningBalanceManagerInterface::class, OpeningBalanceLedgerWriter::class);
+        $this->app->scoped(ItemPriceReaderInterface::class, EloquentItemPriceReader::class);
         $this->app->scoped(PartyLastPriceResolverInterface::class, DefaultPartyLastPriceResolver::class);
+        $this->app->singleton(NumberSequenceInterface::class, NumberSequenceService::class);
 
         $this->app->scoped(FactorySeedingOrchestrator::class, function ($app): FactorySeedingOrchestrator {
             return new FactorySeedingOrchestrator(

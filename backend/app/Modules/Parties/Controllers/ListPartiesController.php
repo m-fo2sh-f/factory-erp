@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App\Modules\Parties\Controllers;
 
 use App\Modules\Parties\Actions\ListPartiesAction;
+use App\Modules\Parties\Requests\ListPartiesRequest;
 use App\Modules\Parties\Resources\PartyResource;
+use App\Support\Http\ApiResponse;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 
 final class ListPartiesController
 {
@@ -15,28 +16,24 @@ final class ListPartiesController
         private readonly ListPartiesAction $action,
     ) {}
 
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(ListPartiesRequest $request): JsonResponse
     {
+        $validated = $request->validated();
+
         $result = $this->action->execute([
-            'type' => $request->query('type'),
-            'supplier_category' => $request->query('supplier_category'),
-            'search' => $request->query('search'),
+            'type' => $validated['type'] ?? null,
+            'supplier_category' => $validated['supplier_category'] ?? null,
+            'search' => $validated['search'] ?? null,
             'active_only' => $request->boolean('active_only'),
-            'per_page' => (int) $request->query('per_page', '25'),
+            'per_page' => isset($validated['per_page']) ? (int) $validated['per_page'] : 25,
         ]);
 
         $paginator = $result['paginator'];
 
-        return response()->json([
-            'success' => true,
-            'data' => PartyResource::collection($paginator->items()),
-            'summary' => $result['summary'],
-            'meta' => [
-                'current_page' => $paginator->currentPage(),
-                'last_page' => $paginator->lastPage(),
-                'per_page' => $paginator->perPage(),
-                'total' => $paginator->total(),
-            ],
-        ]);
+        return ApiResponse::paginated(
+            $paginator,
+            PartyResource::collection($paginator->items()),
+            ['summary' => $result['summary']],
+        );
     }
 }

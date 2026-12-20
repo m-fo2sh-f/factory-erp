@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Catalog\Actions;
 
 use App\Modules\Catalog\Models\Item;
+use App\Support\Db\SqlLikeEscaper;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 final class ListItemsAction
@@ -33,11 +34,11 @@ final class ListItemsAction
                 ->whereColumn('current_stock', '<=', 'min_stock');
         }
 
-        if (! empty($filters['search'])) {
-            $term = trim((string) $filters['search']);
-            $query->where(function ($sub) use ($term): void {
-                $sub->where('name', 'like', "%{$term}%")
-                    ->orWhere('code', 'like', "%{$term}%");
+        if (isset($filters['search']) && trim($filters['search']) !== '') {
+            $pattern = SqlLikeEscaper::contains($filters['search']);
+            $query->where(function ($sub) use ($pattern): void {
+                $sub->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("code LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 

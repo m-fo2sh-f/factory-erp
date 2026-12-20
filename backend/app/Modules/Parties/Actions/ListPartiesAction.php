@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Parties\Actions;
 
 use App\Modules\Parties\Models\Party;
+use App\Support\Db\SqlLikeEscaper;
 use App\Support\Math\DecimalMath;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -30,11 +31,11 @@ final class ListPartiesAction
             $query->where('is_active', true);
         }
 
-        if (! empty($filters['search'])) {
-            $term = trim((string) $filters['search']);
-            $query->where(function ($sub) use ($term): void {
-                $sub->where('name', 'like', "%{$term}%")
-                    ->orWhere('phone', 'like', "%{$term}%");
+        if (isset($filters['search']) && trim($filters['search']) !== '') {
+            $pattern = SqlLikeEscaper::contains($filters['search']);
+            $query->where(function ($sub) use ($pattern): void {
+                $sub->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("phone LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
 

@@ -6,7 +6,7 @@ namespace App\Modules\Catalog\Actions;
 
 use App\Modules\Catalog\Models\Item;
 use App\Support\Math\DecimalMath;
-use App\Support\Sequences\NumberSequenceService;
+use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
 
@@ -19,11 +19,11 @@ final class CreateItemAction
     ];
 
     public function __construct(
-        private readonly NumberSequenceService $sequences,
+        private readonly NumberSequenceInterface $sequences,
     ) {}
 
     /**
-     * @param  array{code?: ?string, name: string, type: string, unit: string, description?: ?string, min_stock?: string|int|null, default_cost_price?: string|int|null, default_sale_price?: string|int|null, is_active?: bool}  $data
+     * @param  array{code?: ?string, name: string, type: string, unit: string, description?: ?string, min_stock?: ?string, default_cost_price?: ?string, default_sale_price?: ?string, is_active?: bool}  $data
      */
     public function execute(array $data): Item
     {
@@ -32,22 +32,22 @@ final class CreateItemAction
             $code = $providedCode ?? $this->generateUniqueCode($data['type']);
 
             $unit = $data['unit'];
-            $piecesPerUnit = $unit === 'dozen' ? 12 : 1;
+            $minStock = StringNormalizer::nullableTrim($data['min_stock'] ?? null) ?? '0.000';
+            $costPrice = StringNormalizer::nullableTrim($data['default_cost_price'] ?? null) ?? '0.00';
+            $salePrice = StringNormalizer::nullableTrim($data['default_sale_price'] ?? null);
 
             return Item::query()->create([
                 'code' => $code,
                 'name' => trim($data['name']),
                 'type' => $data['type'],
                 'unit' => $unit,
-                'pieces_per_unit' => $piecesPerUnit,
+                'pieces_per_unit' => $unit === 'dozen' ? 12 : 1,
                 'description' => StringNormalizer::nullableTrim($data['description'] ?? null),
                 'current_stock' => '0.000',
                 'damaged_stock' => '0.000',
-                'min_stock' => DecimalMath::qty($data['min_stock'] ?? '0.000'),
-                'default_cost_price' => DecimalMath::money($data['default_cost_price'] ?? '0.00'),
-                'default_sale_price' => isset($data['default_sale_price']) && $data['default_sale_price'] !== ''
-                    ? DecimalMath::money($data['default_sale_price'])
-                    : null,
+                'min_stock' => DecimalMath::qty($minStock),
+                'default_cost_price' => DecimalMath::money($costPrice),
+                'default_sale_price' => $salePrice !== null ? DecimalMath::money($salePrice) : null,
                 'is_active' => $data['is_active'] ?? true,
             ]);
         });

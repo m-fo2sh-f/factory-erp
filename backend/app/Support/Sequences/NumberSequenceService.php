@@ -7,7 +7,7 @@ namespace App\Support\Sequences;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
-final class NumberSequenceService
+final class NumberSequenceService implements NumberSequenceInterface
 {
     public function next(string $key, string $prefix = '', int $padLength = 6, string $separator = '-'): string
     {
@@ -16,6 +16,7 @@ final class NumberSequenceService
         }
 
         return DB::transaction(function () use ($key, $prefix, $padLength, $separator): string {
+            // Acquire LOCK_X directly on pre-seeded keys to avoid InnoDB INSERT IGNORE (LOCK_S -> LOCK_X) deadlocks.
             $row = DB::table('number_sequences')
                 ->where('key', $key)
                 ->lockForUpdate()

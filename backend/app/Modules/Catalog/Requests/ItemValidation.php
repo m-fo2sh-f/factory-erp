@@ -24,9 +24,9 @@ final class ItemValidation
             'type' => ['required', 'string', Rule::in(['fabric', 'supply', 'finished'])],
             'unit' => ['required', 'string', Rule::in(['kg', 'piece', 'dozen', 'pack', 'cone'])],
             'description' => ['nullable', 'string', 'max:1000'],
-            'min_stock' => ['nullable', 'regex:/^\d{1,9}(?:\.\d{1,3})?$/'],
-            'default_cost_price' => ['nullable', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/'],
-            'default_sale_price' => ['nullable', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/'],
+            'min_stock' => ['nullable', 'string', 'regex:/^\d{1,9}(?:\.\d{1,3})?$/'],
+            'default_cost_price' => ['nullable', 'string', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/'],
+            'default_sale_price' => ['nullable', 'string', 'regex:/^\d{1,10}(?:\.\d{1,2})?$/'],
             'is_active' => ['nullable', 'boolean'],
         ];
     }
@@ -49,8 +49,11 @@ final class ItemValidation
             'unit.in' => 'وحدة القياس غير صحيحة',
             'description.string' => 'الوصف يجب أن يكون نصاً صحيحاً',
             'description.max' => 'الوصف يجب ألا يتجاوز 1000 حرف',
+            'min_stock.string' => 'يجب إرسال حد النواقص كنص رقمي دقيق',
             'min_stock.regex' => 'حد النواقص يجب أن يكون رقماً موجباً بحد أقصى 3 أرقام عشرية',
+            'default_cost_price.string' => 'يجب إرسال سعر الشراء كنص رقمي دقيق',
             'default_cost_price.regex' => 'السعر الافتراضي للشراء يجب أن يكون رقماً موجباً صحيحاً',
+            'default_sale_price.string' => 'يجب إرسال سعر البيع كنص رقمي دقيق',
             'default_sale_price.regex' => 'سعر البيع الافتراضي يجب أن يكون رقماً موجباً صحيحاً',
             'is_active.boolean' => 'حالة التفعيل غير صالحة',
         ];

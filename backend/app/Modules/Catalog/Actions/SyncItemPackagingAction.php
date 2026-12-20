@@ -13,50 +13,51 @@ use Illuminate\Validation\ValidationException;
 final class SyncItemPackagingAction
 {
     /**
-     * @param  array<int, array{supply_item_id: int, qty_per_piece: string|int}>  $entries
+     * @param  array<int, array{supply_item_id: int, qty_per_piece: string}>  $entries
      */
     public function execute(Item $finishedItem, array $entries): Item
     {
-        if ($finishedItem->type !== 'finished') {
-            throw ValidationException::withMessages([
-                'item' => ['ضبط التغليف الافتراضي متاح للمنتج التام فقط'],
-            ]);
-        }
-
         return DB::transaction(function () use ($finishedItem, $entries): Item {
-            /** @var Item $locked */
-            $locked = Item::query()
-                ->where('id', $finishedItem->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
             $supplyIds = array_map(
                 static fn (array $entry): int => (int) $entry['supply_item_id'],
                 $entries,
             );
 
-            if ($supplyIds !== []) {
-                $supplies = Item::query()
-                    ->whereIn('id', $supplyIds)
-                    ->get()
-                    ->keyBy('id');
+            // Lock ALL involved items in ascending ID order to prevent deadlocks and concurrent type flips.
+            $allIds = array_values(array_unique([$finishedItem->id, ...$supplyIds]));
+            sort($allIds);
 
-                foreach ($entries as $index => $entry) {
-                    $supplyId = (int) $entry['supply_item_id'];
-                    $supply = $supplies->get($supplyId);
+            $lockedItems = Item::query()
+                ->whereIn('id', $allIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
 
-                    if ($supply === null || $supply->type !== 'supply') {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.supply_item_id" => ['يجب اختيار صنف من نوع مستلزمات وتغليف فقط'],
-                        ]);
-                    }
+            /** @var Item $locked */
+            $locked = $lockedItems->get($finishedItem->id) ?? Item::query()->findOrFail($finishedItem->id);
 
-                    $qty = DecimalMath::qty($entry['qty_per_piece']);
-                    if (! DecimalMath::isPositive($qty)) {
-                        throw ValidationException::withMessages([
-                            "items.{$index}.qty_per_piece" => ['الكمية لكل قطعة يجب أن تكون أكبر من صفر'],
-                        ]);
-                    }
+            if ($locked->type !== 'finished') {
+                throw ValidationException::withMessages([
+                    'item' => ['ضبط التغليف الافتراضي متاح للمنتج التام فقط'],
+                ]);
+            }
+
+            foreach ($entries as $index => $entry) {
+                $supplyId = (int) $entry['supply_item_id'];
+                $supply = $lockedItems->get($supplyId);
+
+                if ($supply === null || $supply->type !== 'supply') {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.supply_item_id" => ['يجب اختيار صنف من نوع مستلزمات وتغليف فقط'],
+                    ]);
+                }
+
+                $qty = DecimalMath::qty($entry['qty_per_piece']);
+                if (! DecimalMath::isPositive($qty)) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.qty_per_piece" => ['الكمية لكل قطعة يجب أن تكون أكبر من صفر'],
+                    ]);
                 }
             }
 

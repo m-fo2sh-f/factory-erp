@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 final class UpdateItemAction
 {
     /**
-     * @param  array{code?: ?string, name: string, type: string, unit: string, description?: ?string, min_stock?: string|int|null, default_cost_price?: string|int|null, default_sale_price?: string|int|null, is_active?: bool}  $data
+     * @param  array{code?: ?string, name: string, type: string, unit: string, description?: ?string, min_stock?: ?string, default_cost_price?: ?string, default_sale_price?: ?string, is_active?: bool}  $data
      */
     public function execute(Item $item, array $data): Item
     {
@@ -49,6 +49,14 @@ final class UpdateItemAction
 
             $code = StringNormalizer::nullableTrim($data['code'] ?? null) ?? $locked->code;
             $unit = $data['unit'];
+            $minStock = StringNormalizer::nullableTrim($data['min_stock'] ?? null);
+            $costPrice = StringNormalizer::nullableTrim($data['default_cost_price'] ?? null);
+
+            $salePrice = $locked->default_sale_price;
+            if (array_key_exists('default_sale_price', $data)) {
+                $normalizedSale = StringNormalizer::nullableTrim($data['default_sale_price']);
+                $salePrice = $normalizedSale !== null ? DecimalMath::money($normalizedSale) : null;
+            }
 
             $locked->update([
                 'code' => $code,
@@ -57,13 +65,9 @@ final class UpdateItemAction
                 'unit' => $unit,
                 'pieces_per_unit' => $unit === 'dozen' ? 12 : 1,
                 'description' => StringNormalizer::nullableTrim($data['description'] ?? null),
-                'min_stock' => DecimalMath::qty($data['min_stock'] ?? (string) $locked->min_stock),
-                'default_cost_price' => DecimalMath::money($data['default_cost_price'] ?? (string) $locked->default_cost_price),
-                'default_sale_price' => array_key_exists('default_sale_price', $data)
-                    ? ($data['default_sale_price'] !== null && $data['default_sale_price'] !== ''
-                        ? DecimalMath::money($data['default_sale_price'])
-                        : null)
-                    : $locked->default_sale_price,
+                'min_stock' => $minStock !== null ? DecimalMath::qty($minStock) : (string) $locked->min_stock,
+                'default_cost_price' => $costPrice !== null ? DecimalMath::money($costPrice) : (string) $locked->default_cost_price,
+                'default_sale_price' => $salePrice,
                 'is_active' => $data['is_active'] ?? $locked->is_active,
             ]);
 

@@ -30,3 +30,7 @@ export interface PaginatedEnvelope<T> {
   data: T[]
   meta: PaginationMeta
 }
+
+export interface PaginatedWithSummaryEnvelope<T, S> extends PaginatedEnvelope<T> {
+  summary: S
+}

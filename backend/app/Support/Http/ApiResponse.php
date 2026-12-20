@@ -36,14 +36,17 @@ final class ApiResponse
 
     /**
      * @param  LengthAwarePaginator<int, mixed>  $paginator
+     * @param  array<string, mixed>  $extra
      */
     public static function paginated(
         LengthAwarePaginator $paginator,
         mixed $items,
+        array $extra = [],
     ): JsonResponse {
         return response()->json([
             'success' => true,
             'data' => $items,
+            ...$extra,
             'meta' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),

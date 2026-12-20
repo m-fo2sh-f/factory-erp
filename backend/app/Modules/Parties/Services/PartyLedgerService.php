@@ -35,6 +35,10 @@ final class PartyLedgerService implements PartyLedgerInterface
             throw new InvalidArgumentException('لا يمكن تسجيل سطر في كشف الحساب بقيمة صفر.');
         }
 
+        if (DecimalMath::isPositive($safeAddition) && DecimalMath::isPositive($safeDeduction)) {
+            throw new InvalidArgumentException('يجب أن يحتوي سطر كشف الحساب على إضافة أو تنزيل فقط وليس الاثنين معاً.');
+        }
+
         return DB::transaction(function () use (
             $partyId,
             $entryType,

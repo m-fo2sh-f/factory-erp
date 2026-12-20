@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('item_packaging_defaults', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('finished_item_id')->constrained('items')->cascadeOnDelete();
+            $table->foreignId('finished_item_id')->constrained('items')->restrictOnDelete();
             $table->foreignId('supply_item_id')->constrained('items');
             $table->decimal('qty_per_piece', 12, 3)->default(1);
             $table->timestamps();
