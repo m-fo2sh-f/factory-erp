@@ -26,21 +26,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
   @page {
-    size: A4;
-    margin: 12mm;
+    size: A4 portrait;
+    margin: 8mm 10mm;
   }
 
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   aside,
   header,
   nav,
   .print-hidden {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  body:has(> [role="dialog"]) > #root {
     display: none !important;
   }
 
@@ -59,10 +73,26 @@
     max-width: 100% !important;
     max-height: none !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
+  }
+
+  .print-modal-body {
+    overflow: visible !important;
+    max-height: none !important;
+    padding: 0 !important;
   }
 
   [role="dialog"] button {
     display: none !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

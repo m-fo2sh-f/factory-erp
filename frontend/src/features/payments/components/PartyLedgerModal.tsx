@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Printer } from 'lucide-react'
+import { MessageCircle, Printer, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
@@ -13,24 +13,20 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 import type { PartyItem } from '../../parties/types'
 import { getPartyBalanceDisplay } from '../../parties/utils/balanceDisplay'
-
-interface LedgerEntry {
-  id: number
-  transaction_date: string
-  entry_type: string
-  addition: string
-  deduction: string
-  balance_after: string
-  description: string
-}
-
-interface LedgerResponse {
-  opening_balance: string
-  total_additions: string
-  total_deductions: string
-  closing_balance: string
-  entries: LedgerEntry[]
-}
+import { PartyLedgerPrintView } from './PartyLedgerPrintView'
+import { WhatsAppStatementModal, type StatementPageAsset } from './WhatsAppStatementModal'
+import { renderLedgerStatementImages } from '../utils/renderLedgerStatementImage'
+import {
+  buildStatementFileName,
+  buildWhatsAppCaption,
+  buildWhatsAppUrl,
+  formatEgyptianWhatsAppPhone,
+} from '../utils/whatsappStatement'
+import {
+  formatLedgerEntryLine,
+  formatLedgerPaymentHint,
+  type LedgerResponse,
+} from '../utils/ledgerFormat'
 
 interface PaymentRow {
   id: number
@@ -49,16 +45,25 @@ interface PartyLedgerModalProps {
 
 export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const queryClient = useQueryClient()
-  const { factoryKey } = useAuth()
+  const { factoryKey, settings } = useAuth()
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [method, setMethod] = useState<'cash' | 'bank' | 'instapay' | 'cheque' | 'discount'>('cash')
   const [amount, setAmount] = useState('')
   const [paymentDate, setPaymentDate] = useState(todayIso())
+  const [printDate] = useState(() => todayIso())
   const [dueDate, setDueDate] = useState('')
   const [chequeNumber, setChequeNumber] = useState('')
   const [notes, setNotes] = useState('')
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [waGenerating, setWaGenerating] = useState(false)
+  const [waShareData, setWaShareData] = useState<{
+    pages: StatementPageAsset[]
+    caption: string
+    waPhone: string | null
+    rawPhone: string | null
+    autoCopiedFirst: boolean
+  } | null>(null)
 
   const ledgerQuery = useQuery({
     queryKey: ['parties', factoryKey, 'ledger', party.id, from, to],
@@ -145,6 +150,74 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
     createPay.mutate()
   }
 
+  const handleShareWhatsApp = async () => {
+    const ledger = ledgerQuery.data
+    if (!ledger) return
+
+    setMsg(null)
+    setWaGenerating(true)
+    try {
+      const rawPhone = ledger.party.phone || party.phone || null
+      const waPhone = formatEgyptianWhatsAppPhone(rawPhone)
+      const caption = buildWhatsAppCaption(party, ledger, settings, from, to)
+      const blobs = await renderLedgerStatementImages({
+        party,
+        ledger,
+        settings,
+        from,
+        to,
+        printDate,
+      })
+
+      const totalPages = blobs.length
+      const pages: StatementPageAsset[] = blobs.map((blob, idx) => ({
+        blob,
+        fileName: buildStatementFileName(party.name, from, to, idx + 1, totalPages),
+      }))
+      const files = pages.map((p) => new File([p.blob], p.fileName, { type: 'image/png' }))
+
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files })) {
+        try {
+          await navigator.share({
+            files,
+            title: `كشف حساب ${party.name}`,
+            text: caption,
+          })
+          return
+        } catch (shareErr) {
+          if (shareErr instanceof DOMException && shareErr.name === 'AbortError') {
+            return
+          }
+          // Fall through to desktop copy/preview modal if native share fails.
+        }
+      }
+
+      let autoCopiedFirst = false
+      const firstPage = pages[0]
+      if (firstPage && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': firstPage.blob })])
+          autoCopiedFirst = true
+        } catch {
+          autoCopiedFirst = false
+        }
+      }
+
+      setWaShareData({ pages, caption, waPhone, rawPhone, autoCopiedFirst })
+
+      if (autoCopiedFirst && waPhone) {
+        window.open(buildWhatsAppUrl(waPhone, caption), '_blank', 'noopener,noreferrer')
+      }
+    } catch (err) {
+      setMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'تعذر تجهيز صورة كشف الحساب',
+      })
+    } finally {
+      setWaGenerating(false)
+    }
+  }
+
   const bal = getPartyBalanceDisplay(party.type, ledgerQuery.data?.closing_balance ?? party.current_balance)
   const pendingCheques = chequesQuery.data ?? []
 
@@ -153,9 +226,21 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
       title={`كشف حساب ودفعات: ${party.name}`}
       description={`الرصيد الحالي: ${bal.formattedAbs} جنيه (${bal.caption})`}
       maxWidthClass="max-w-3xl"
+      hideHeaderOnPrint
       onClose={onClose}
     >
-      <div className="space-y-4">
+      {ledgerQuery.data ? (
+        <PartyLedgerPrintView
+          party={party}
+          ledger={ledgerQuery.data}
+          settings={settings}
+          from={from}
+          to={to}
+          printDate={printDate}
+        />
+      ) : null}
+
+      <div className="print-hidden space-y-4">
         {msg ? <AlertBanner variant={msg.type} message={msg.text} /> : null}
 
         <form onSubmit={handleSubmit} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -235,16 +320,73 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
           <TextInputField id="led_from" label="من تاريخ" type="date" compact dir="ltr" value={from} onChange={setFrom} />
           <TextInputField id="led_to" label="إلى تاريخ" type="date" compact dir="ltr" value={to} onChange={setTo} />
         </div>
-        <div className="print-hidden flex justify-end">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            <span>طباعة كشف الحساب A4</span>
-          </button>
+        <div className="print-hidden flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-500">الترتيب: من الأحدث للأقدم</span>
+            {from || to ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setFrom('')
+                  setTo('')
+                }}
+                className="inline-flex min-h-7 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <X className="h-3 w-3" />
+                <span>عرض كل الفترات</span>
+              </button>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!ledgerQuery.data || ledgerQuery.isFetching || waGenerating}
+              onClick={handleShareWhatsApp}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>{waGenerating ? 'جاري تجهيز الصورة...' : 'إرسال واتساب (صورة)'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!ledgerQuery.data || ledgerQuery.isFetching}
+              onClick={() => window.print()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>طباعة كشف الحساب A4</span>
+            </button>
+          </div>
         </div>
+
+        {ledgerQuery.data ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-[11px] text-slate-500">رصيد بداية الفترة</p>
+              <p className="num-ltr mt-0.5 text-xs font-bold text-slate-800">
+                {formatMoney(ledgerQuery.data.opening_balance)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-[11px] text-slate-500">إجمالي الإضافات</p>
+              <p className="num-ltr mt-0.5 text-xs font-bold text-slate-900">
+                {formatMoney(ledgerQuery.data.total_additions)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+              <p className="text-[11px] text-slate-500">إجمالي التنزيلات</p>
+              <p className="num-ltr mt-0.5 text-xs font-bold text-emerald-800">
+                {formatMoney(ledgerQuery.data.total_deductions)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#1E3A5F]/20 bg-sky-50/70 px-3 py-2">
+              <p className="text-[11px] font-semibold text-[#1E3A5F]">الرصيد النهائي</p>
+              <p className="num-ltr mt-0.5 text-sm font-bold text-[#1E3A5F]">
+                {formatMoney(ledgerQuery.data.closing_balance)}
+              </p>
+            </div>
+          </div>
+        ) : null}
 
         <div className="overflow-x-auto rounded-xl border border-slate-200">
           <table className="w-full text-right text-xs">
@@ -265,20 +407,50 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
                   </td>
                 </tr>
               ) : (
-                (ledgerQuery.data?.entries ?? []).map((row) => (
-                  <tr key={row.id}>
-                    <td className="num-ltr px-3 py-2 text-slate-600">{formatArabicDate(row.transaction_date)}</td>
-                    <td className="px-3 py-2 text-slate-900">{row.description}</td>
-                    <td className="num-ltr px-3 py-2 text-slate-900">{Number(row.addition) > 0 ? formatMoney(row.addition) : '—'}</td>
-                    <td className="num-ltr px-3 py-2 text-emerald-800">{Number(row.deduction) > 0 ? formatMoney(row.deduction) : '—'}</td>
-                    <td className="num-ltr px-3 py-2 font-bold text-[#1E3A5F]">{formatMoney(row.balance_after)}</td>
-                  </tr>
-                ))
+                (ledgerQuery.data?.entries ?? []).map((row) => {
+                  const paymentHint = formatLedgerPaymentHint(row.payment_meta)
+                  return (
+                    <tr key={row.id} className="align-top">
+                      <td className="num-ltr whitespace-nowrap px-3 py-2 text-slate-600">{formatArabicDate(row.transaction_date)}</td>
+                      <td className="px-3 py-2 text-slate-900">
+                        <div className="flex flex-wrap items-baseline gap-x-1.5">
+                          <span className="font-semibold">{row.description}</span>
+                          {row.reference_number ? (
+                            <span className="num-ltr text-[11px] text-slate-500">#{row.reference_number}</span>
+                          ) : null}
+                          {paymentHint ? (
+                            <span className="text-[11px] text-slate-500">({paymentHint})</span>
+                          ) : null}
+                        </div>
+                        {row.lines.length > 0 ? (
+                          <p className="mt-0.5 text-[11px] text-slate-600">
+                            {row.lines.map(formatLedgerEntryLine).join('  •  ')}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="num-ltr whitespace-nowrap px-3 py-2 text-slate-900">{Number(row.addition) > 0 ? formatMoney(row.addition) : '—'}</td>
+                      <td className="num-ltr whitespace-nowrap px-3 py-2 text-emerald-800">{Number(row.deduction) > 0 ? formatMoney(row.deduction) : '—'}</td>
+                      <td className="num-ltr whitespace-nowrap px-3 py-2 font-bold text-[#1E3A5F]">{formatMoney(row.balance_after)}</td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {waShareData ? (
+        <WhatsAppStatementModal
+          partyName={party.name}
+          waPhone={waShareData.waPhone}
+          rawPhone={waShareData.rawPhone}
+          caption={waShareData.caption}
+          pages={waShareData.pages}
+          autoCopiedFirst={waShareData.autoCopiedFirst}
+          onClose={() => setWaShareData(null)}
+        />
+      ) : null}
     </ModalDialog>
   )
 }

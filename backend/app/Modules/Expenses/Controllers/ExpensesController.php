@@ -31,9 +31,12 @@ final class ExpensesController
             $query->where('category', $cat);
         }
 
-        $totalPosted = DecimalMath::sumMoney(
-            (clone $query)->where('status', 'posted')->pluck('amount')->map(static fn (mixed $v): string => (string) $v),
-        );
+        $totalPostedAgg = (clone $query)
+            ->reorder()
+            ->where('status', 'posted')
+            ->selectRaw('COALESCE(SUM(amount), 0) AS total_amount')
+            ->first();
+        $totalPosted = DecimalMath::money((string) ($totalPostedAgg?->total_amount ?? '0'));
 
         $perPage = min(max((int) $request->query('per_page', 30), 1), 100);
         $paginator = $query->paginate($perPage);

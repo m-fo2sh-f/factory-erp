@@ -183,10 +183,35 @@ final class Branch6FinancialFlowTest extends TestCase
             ->assertJsonPath('data.payables', '4000.00')
             ->assertJsonCount(1, 'data.low_stock_items');
 
-        // Ledger statement endpoint
-        $this->withFactory1()->getJson("/api/v1/parties/{$trader['id']}/ledger?from=2026-12-10&to=2026-12-31")
+        // Ledger statement endpoint (newest-first, running balance matches chronological total)
+        $ledgerResponse = $this->withFactory1()->getJson("/api/v1/parties/{$trader['id']}/ledger?from=2026-12-10&to=2026-12-31")
             ->assertOk()
             ->assertJsonPath('data.closing_balance', '8050.00');
+
+        $ledgerEntries = $ledgerResponse->json('data.entries');
+        $this->assertNotEmpty($ledgerEntries);
+        $this->assertSame('8050.00', $ledgerEntries[0]['balance_after']);
+
+        $salesLedgerRow = collect($ledgerEntries)->firstWhere('reference_type', 'sales_invoice');
+        $this->assertNotNull($salesLedgerRow);
+        $this->assertNotEmpty($salesLedgerRow['reference_number']);
+        $this->assertCount(1, $salesLedgerRow['lines']);
+        $this->assertSame('بيجامة زرار', $salesLedgerRow['lines'][0]['item_name']);
+        $this->assertSame('4.000', $salesLedgerRow['lines'][0]['quantity']);
+
+        $returnLedgerRow = collect($ledgerEntries)->firstWhere('reference_type', 'return');
+        $this->assertNotNull($returnLedgerRow);
+        $this->assertCount(2, $returnLedgerRow['lines']);
+
+        for ($i = 0; $i < count($ledgerEntries) - 1; $i++) {
+            $curr = $ledgerEntries[$i];
+            $next = $ledgerEntries[$i + 1];
+            $this->assertTrue(
+                $curr['transaction_date'] > $next['transaction_date']
+                || ($curr['transaction_date'] === $next['transaction_date'] && $curr['id'] > $next['id']),
+                'Ledger entries must be ordered newest-first.'
+            );
+        }
 
         // Cancel sales return reverses stock (normal & damaged), ledger, and refund payment -> back to 10550.00
         $this->withFactory1()->postJson("/api/v1/returns/{$salesRet['id']}/cancel")->assertOk();

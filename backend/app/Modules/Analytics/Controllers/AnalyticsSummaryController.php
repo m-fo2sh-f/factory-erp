@@ -27,40 +27,59 @@ final class AnalyticsSummaryController
             ? $request->query('to')
             : now()->toDateString();
 
-        $grossSales = DecimalMath::sumMoney(
-            SalesInvoice::query()->where('status', 'posted')->whereBetween('invoice_date', [$from, $to])->pluck('total_amount')->map(static fn ($v): string => (string) $v),
-        );
-        $salesCogs = DecimalMath::sumMoney(
-            SalesInvoice::query()->where('status', 'posted')->whereBetween('invoice_date', [$from, $to])->pluck('total_cogs')->map(static fn ($v): string => (string) $v),
-        );
-        $salesReturns = DecimalMath::sumMoney(
-            ReturnDocument::query()->where('type', 'sales_return')->where('status', 'posted')->whereBetween('return_date', [$from, $to])->pluck('total_amount')->map(static fn ($v): string => (string) $v),
-        );
+        // Exact MySQL DECIMAL fixed-point aggregates (zero PHP row hydration)
+        $salesAgg = SalesInvoice::query()
+            ->where('status', 'posted')
+            ->whereBetween('invoice_date', [$from, $to])
+            ->selectRaw('COALESCE(SUM(total_amount), 0) AS gross_sales, COALESCE(SUM(total_cogs), 0) AS total_cogs')
+            ->first();
 
-        $grossPurchases = DecimalMath::sumMoney(
-            PurchaseInvoice::query()->where('status', 'posted')->whereBetween('invoice_date', [$from, $to])->pluck('total_amount')->map(static fn ($v): string => (string) $v),
-        );
-        $purchaseReturns = DecimalMath::sumMoney(
-            ReturnDocument::query()->where('type', 'purchase_return')->where('status', 'posted')->whereBetween('return_date', [$from, $to])->pluck('total_amount')->map(static fn ($v): string => (string) $v),
-        );
+        $returnsAgg = ReturnDocument::query()
+            ->where('status', 'posted')
+            ->whereBetween('return_date', [$from, $to])
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN type = 'sales_return' THEN total_amount ELSE 0 END), 0) AS sales_returns,
+                COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total_amount ELSE 0 END), 0) AS purchase_returns
+            ")
+            ->first();
 
-        $expenses = DecimalMath::sumMoney(
-            Expense::query()->where('status', 'posted')->whereBetween('expense_date', [$from, $to])->pluck('amount')->map(static fn ($v): string => (string) $v),
-        );
+        $purchasesAgg = PurchaseInvoice::query()
+            ->where('status', 'posted')
+            ->whereBetween('invoice_date', [$from, $to])
+            ->selectRaw('COALESCE(SUM(total_amount), 0) AS gross_purchases')
+            ->first();
+
+        $expensesAgg = Expense::query()
+            ->where('status', 'posted')
+            ->whereBetween('expense_date', [$from, $to])
+            ->selectRaw('COALESCE(SUM(amount), 0) AS total_expenses')
+            ->first();
+
+        $balancesAgg = Party::query()
+            ->where('current_balance', '>', 0)
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN type = 'trader' THEN current_balance ELSE 0 END), 0) AS receivables,
+                COALESCE(SUM(CASE WHEN type = 'supplier' THEN current_balance ELSE 0 END), 0) AS payables
+            ")
+            ->first();
+
+        $grossSales = DecimalMath::money((string) ($salesAgg?->gross_sales ?? '0'));
+        $salesCogs = DecimalMath::money((string) ($salesAgg?->total_cogs ?? '0'));
+        $salesReturns = DecimalMath::money((string) ($returnsAgg?->sales_returns ?? '0'));
+        $grossPurchases = DecimalMath::money((string) ($purchasesAgg?->gross_purchases ?? '0'));
+        $purchaseReturns = DecimalMath::money((string) ($returnsAgg?->purchase_returns ?? '0'));
+        $expenses = DecimalMath::money((string) ($expensesAgg?->total_expenses ?? '0'));
 
         $netSales = DecimalMath::subMoney($grossSales, $salesReturns);
         $netPurchases = DecimalMath::subMoney($grossPurchases, $purchaseReturns);
         $grossProfit = DecimalMath::subMoney($netSales, $salesCogs);
         $netProfit = DecimalMath::subMoney($grossProfit, $expenses);
 
-        $receivables = DecimalMath::sumMoney(
-            Party::query()->where('type', 'trader')->where('current_balance', '>', 0)->pluck('current_balance')->map(static fn ($v): string => (string) $v),
-        );
-        $payables = DecimalMath::sumMoney(
-            Party::query()->where('type', 'supplier')->where('current_balance', '>', 0)->pluck('current_balance')->map(static fn ($v): string => (string) $v),
-        );
+        $receivables = DecimalMath::money((string) ($balancesAgg?->receivables ?? '0'));
+        $payables = DecimalMath::money((string) ($balancesAgg?->payables ?? '0'));
 
         $lowStockItems = Item::query()
+            ->select(['id', 'name', 'unit', 'current_stock', 'min_stock'])
             ->where('is_active', true)
             ->where('min_stock', '>', 0)
             ->whereColumn('current_stock', '<=', 'min_stock')
@@ -76,6 +95,7 @@ final class AnalyticsSummaryController
             ])->values()->all();
 
         $pendingCheques = Payment::query()
+            ->select(['id', 'payment_number', 'party_id', 'amount', 'cheque_number', 'due_date'])
             ->with('party:id,name,type')
             ->where('status', 'pending')
             ->where('method', 'cheque')

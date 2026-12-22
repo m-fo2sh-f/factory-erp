@@ -9,6 +9,7 @@ use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
 use App\Modules\Catalog\Services\EloquentItemPriceReader;
 use App\Modules\Factory\Console\MigrateFactoriesCommand;
+use App\Modules\Factory\Console\SeedDemoFactoriesCommand;
 use App\Modules\Factory\Console\SeedFactoriesCommand;
 use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
 use App\Modules\Factory\Contracts\FactoryContextInterface;
@@ -101,6 +102,7 @@ class AppServiceProvider extends ServiceProvider
             $this->commands([
                 MigrateFactoriesCommand::class,
                 SeedFactoriesCommand::class,
+                SeedDemoFactoriesCommand::class,
             ]);
         }
     }

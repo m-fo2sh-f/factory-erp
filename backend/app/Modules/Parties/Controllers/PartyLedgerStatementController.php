@@ -6,6 +6,7 @@ namespace App\Modules\Parties\Controllers;
 
 use App\Modules\Parties\Models\Party;
 use App\Modules\Parties\Models\PartyLedgerEntry;
+use App\Modules\Parties\Services\PartyLedgerDetailsEnricher;
 use App\Support\Http\ApiResponse;
 use App\Support\Math\DecimalMath;
 use Illuminate\Http\JsonResponse;
@@ -13,6 +14,10 @@ use Illuminate\Http\Request;
 
 final class PartyLedgerStatementController
 {
+    public function __construct(
+        private readonly PartyLedgerDetailsEnricher $enricher,
+    ) {}
+
     public function __invoke(Request $request, Party $party): JsonResponse
     {
         $from = is_string($request->query('from')) && $request->query('from') !== '' ? $request->query('from') : null;
@@ -20,12 +25,13 @@ final class PartyLedgerStatementController
 
         $openingForPeriod = '0.00';
         if ($from !== null) {
-            $beforeRows = PartyLedgerEntry::query()
+            $before = PartyLedgerEntry::query()
                 ->where('party_id', $party->id)
                 ->where('transaction_date', '<', $from)
-                ->get(['addition', 'deduction']);
-            $beforeAdd = DecimalMath::sumMoney($beforeRows->pluck('addition')->map(static fn (mixed $v): string => (string) $v));
-            $beforeDed = DecimalMath::sumMoney($beforeRows->pluck('deduction')->map(static fn (mixed $v): string => (string) $v));
+                ->selectRaw('COALESCE(SUM(addition), 0) AS total_add, COALESCE(SUM(deduction), 0) AS total_ded')
+                ->first();
+            $beforeAdd = DecimalMath::money((string) ($before?->total_add ?? '0'));
+            $beforeDed = DecimalMath::money((string) ($before?->total_ded ?? '0'));
             $openingForPeriod = DecimalMath::subMoney($beforeAdd, $beforeDed);
         }
 
@@ -42,6 +48,7 @@ final class PartyLedgerStatementController
         }
 
         $entries = $query->get();
+        $enrichedById = $this->enricher->enrich($entries);
         $totalAdditions = DecimalMath::sumMoney($entries->pluck('addition')->map(static fn (mixed $v): string => (string) $v));
         $totalDeductions = DecimalMath::sumMoney($entries->pluck('deduction')->map(static fn (mixed $v): string => (string) $v));
 
@@ -51,6 +58,11 @@ final class PartyLedgerStatementController
             $add = DecimalMath::money((string) $row->addition);
             $ded = DecimalMath::money((string) $row->deduction);
             $running = DecimalMath::subMoney(DecimalMath::addMoney($running, $add), $ded);
+            $details = $enrichedById[(int) $row->id] ?? [
+                'reference_number' => null,
+                'lines' => [],
+                'payment_meta' => null,
+            ];
 
             $mappedEntries[] = [
                 'id' => $row->id,
@@ -58,10 +70,13 @@ final class PartyLedgerStatementController
                 'entry_type' => $row->entry_type,
                 'reference_type' => $row->reference_type,
                 'reference_id' => $row->reference_id,
+                'reference_number' => $details['reference_number'],
                 'addition' => $add,
                 'deduction' => $ded,
                 'balance_after' => $running,
                 'description' => $row->description,
+                'lines' => $details['lines'],
+                'payment_meta' => $details['payment_meta'],
             ];
         }
 
@@ -69,6 +84,7 @@ final class PartyLedgerStatementController
             'party' => [
                 'id' => $party->id,
                 'name' => $party->name,
+                'phone' => $party->phone,
                 'type' => $party->type,
                 'current_balance' => DecimalMath::money((string) $party->current_balance),
             ],
@@ -78,7 +94,7 @@ final class PartyLedgerStatementController
             'total_additions' => $totalAdditions,
             'total_deductions' => $totalDeductions,
             'closing_balance' => $running,
-            'entries' => $mappedEntries,
+            'entries' => array_reverse($mappedEntries),
         ]);
     }
 }
