@@ -1,0 +1,16 @@
+:80 {
+	encode zstd gzip
+
+	# Route all Laravel API requests to php-cgi (same origin — zero CORS)
+	handle /api/* {
+		root * C:/tantawi/backend/public
+		php_fastcgi 127.0.0.1:9000
+	}
+
+	# Serve compiled React SPA build for every other path
+	handle {
+		root * C:/tantawi/frontend-dist
+		try_files {path} /index.html
+		file_server
+	}
+}
