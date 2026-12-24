@@ -17,6 +17,8 @@ class SalesInvoiceItem extends Model
         'item_id',
         'stock_bucket',
         'quantity',
+        'price_mode',
+        'quoted_price',
         'unit_price',
         'subtotal',
         'cogs_amount',
@@ -26,6 +28,7 @@ class SalesInvoiceItem extends Model
     {
         return [
             'quantity' => 'decimal:3',
+            'quoted_price' => 'decimal:2',
             'unit_price' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'cogs_amount' => 'decimal:2',

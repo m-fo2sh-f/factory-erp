@@ -11,12 +11,13 @@ import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { SelectField } from '../../../shared/components/SelectField'
+import { compareDecimal, mulDecimal, subDecimal, sumDecimal } from '../../../shared/utils/decimalCalc'
 import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
-import { isNonNegativeMoney, isPositiveQty } from '../../../shared/utils/validation'
+import { isNonNegativeMoney, isPositiveQty, isWholePositiveQty } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
 import { ITEM_SHORT_UNIT_LABELS, type ItemUnit } from '../../catalog/types'
-import { usePartiesQuery } from '../../parties/hooks/usePartiesQuery'
+import { PartySearchSelect } from '../../parties/components/PartySearchSelect'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 
 type ReturnType = 'sales_return' | 'purchase_return'
@@ -41,17 +42,19 @@ export function ReturnsPage() {
   const [banner, setBanner] = useState<string | null>(null)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [partyId, setPartyId] = useState('')
+  const [partyLabel, setPartyLabel] = useState('')
   const [returnDate, setReturnDate] = useState(todayIso())
   const [refunded, setRefunded] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState([{ item_id: '', quantity: '', unit_price: '', condition: 'good' as 'good' | 'damaged' }])
   const [formError, setFormError] = useState<string | null>(null)
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['returns', factoryKey, tab],
     queryFn: async ({ signal }) => {
       const res = await apiClient.get<PaginatedEnvelope<ReturnDoc>>('/returns', {
-        params: { type: tab, per_page: 25 },
+        params: { type: tab, per_page: 50 },
         signal,
       })
       return res.data
@@ -59,19 +62,36 @@ export function ReturnsPage() {
     enabled: Boolean(factoryKey),
   })
 
-  const partiesQuery = usePartiesQuery({
-    type: tab === 'sales_return' ? 'trader' : 'supplier',
+  const finishedItemsQuery = useItemsQuery({
+    type: 'finished',
     active_only: true,
     per_page: 100,
   })
-  const itemsQuery = useItemsQuery({
-    type: tab === 'sales_return' ? 'finished' : undefined,
+  const fabricItemsQuery = useItemsQuery({
+    type: 'fabric',
     active_only: true,
     per_page: 100,
   })
-  const items = (itemsQuery.data?.data ?? []).filter((i) =>
-    tab === 'sales_return' ? i.type === 'finished' : i.type !== 'finished',
+  const supplyItemsQuery = useItemsQuery({
+    type: 'supply',
+    active_only: true,
+    per_page: 100,
+  })
+  const items =
+    tab === 'sales_return'
+      ? (finishedItemsQuery.data?.data ?? [])
+      : [...(fabricItemsQuery.data?.data ?? []), ...(supplyItemsQuery.data?.data ?? [])]
+
+  const returnTotalPreview = sumDecimal(
+    lines.map((l) =>
+      isPositiveQty(l.quantity) && isNonNegativeMoney(l.unit_price) && l.unit_price.trim() !== ''
+        ? mulDecimal(l.quantity.trim(), l.unit_price.trim(), 2)
+        : '0.00',
+    ),
+    2,
   )
+  const safeRefundPreview = refunded.trim() && isNonNegativeMoney(refunded) ? refunded.trim() : '0.00'
+  const netDeductPreview = subDecimal(returnTotalPreview, safeRefundPreview, 2)
 
   const invalidate = () =>
     Promise.all([
@@ -107,11 +127,15 @@ export function ReturnsPage() {
   const cancelMutation = useMutation({
     mutationFn: (id: number) => apiClient.post(`/returns/${id}/cancel`),
     onSuccess: async () => {
+      setConfirmCancelId(null)
       await invalidate()
       setErrorBanner(null)
       setBanner('تم إلغاء المرتجع وعكس أثره بنجاح')
     },
-    onError: (err) => setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء المرتجع')),
+    onError: (err) => {
+      setConfirmCancelId(null)
+      setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء المرتجع'))
+    },
   })
 
   const handleSubmit = (e: FormEvent) => {
@@ -121,9 +145,19 @@ export function ReturnsPage() {
     for (const [idx, l] of lines.entries()) {
       if (!l.item_id) return setFormError(`يرجى اختيار الصنف في السطر رقم ${idx + 1}`)
       if (!isPositiveQty(l.quantity)) return setFormError(`الكمية غير صالحة في السطر رقم ${idx + 1}`)
+      const itemObj = items.find((it) => String(it.id) === l.item_id)
+      if (itemObj?.unit === 'piece' && !isWholePositiveQty(l.quantity)) {
+        return setFormError(`الكمية في السطر رقم ${idx + 1} يجب أن تكون عدداً صحيحاً من القطع`)
+      }
       if (!isNonNegativeMoney(l.unit_price) || l.unit_price.trim() === '') {
         return setFormError(`يرجى إدخال السعر في السطر رقم ${idx + 1}`)
       }
+    }
+    if (refunded.trim() && !isNonNegativeMoney(refunded)) {
+      return setFormError('صيغة المبلغ المردود كاش غير صحيحة')
+    }
+    if (compareDecimal(safeRefundPreview, returnTotalPreview, 2) > 0) {
+      return setFormError('المبلغ المردود كاش لا يمكن أن يزيد عن إجمالي المرتجع')
     }
     createMutation.mutate()
   }
@@ -140,6 +174,8 @@ export function ReturnsPage() {
             type="button"
             onClick={() => {
               setPartyId('')
+              setPartyLabel('')
+              setReturnDate(todayIso())
               setRefunded('')
               setNotes('')
               setLines([{ item_id: '', quantity: '', unit_price: '', condition: 'good' }])
@@ -200,13 +236,35 @@ export function ReturnsPage() {
                     ) : null}
                   </div>
                   {doc.status === 'posted' ? (
-                    <button
-                      type="button"
-                      onClick={() => cancelMutation.mutate(doc.id)}
-                      className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700"
-                    >
-                      إلغاء
-                    </button>
+                    confirmCancelId === doc.id ? (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => cancelMutation.mutate(doc.id)}
+                          className="min-h-9 rounded-lg bg-red-700 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          تأكيد الإلغاء
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => setConfirmCancelId(null)}
+                          className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700"
+                        >
+                          تراجع
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => setConfirmCancelId(doc.id)}
+                        className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        إلغاء
+                      </button>
+                    )
                   ) : (
                     <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
                       ملغي
@@ -236,15 +294,16 @@ export function ReturnsPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError ? <AlertBanner variant="error" message={formError} /> : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <SelectField
+              <PartySearchSelect
                 id="ret_party"
                 label={tab === 'sales_return' ? 'التاجر' : 'المورد'}
-                value={partyId}
-                onChange={setPartyId}
-                options={[
-                  { value: '', label: 'اختر...' },
-                  ...(partiesQuery.data?.data ?? []).map((p) => ({ value: String(p.id), label: p.name })),
-                ]}
+                partyType={tab === 'sales_return' ? 'trader' : 'supplier'}
+                selectedId={partyId}
+                initialLabel={partyLabel}
+                onSelect={(nextId, party) => {
+                  setPartyId(nextId)
+                  setPartyLabel(party ? party.name : '')
+                }}
               />
               <TextInputField id="ret_date" label="التاريخ" type="date" dir="ltr" value={returnDate} onChange={setReturnDate} />
             </div>
@@ -335,6 +394,16 @@ export function ReturnsPage() {
               onChange={setRefunded}
               placeholder="0"
             />
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+              <div>
+                <p className="text-slate-500">إجمالي المرتجع</p>
+                <p className="num-ltr mt-0.5 text-sm font-bold text-slate-900">{formatMoney(returnTotalPreview)} جنيه</p>
+              </div>
+              <div>
+                <p className="text-slate-500">الصافي المخصوم من الحساب</p>
+                <p className="num-ltr mt-0.5 text-sm font-bold text-emerald-800">{formatMoney(netDeductPreview)} جنيه</p>
+              </div>
+            </div>
             <TextAreaField id="ret_notes" label="ملاحظات (اختياري)" value={notes} onChange={setNotes} />
             <ModalFormActions onCancel={() => setModalOpen(false)} isSaving={createMutation.isPending} saveLabel="حفظ المرتجع" />
           </form>

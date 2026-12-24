@@ -9,9 +9,11 @@ return [
 
     'allowed_origins' => array_values(array_filter(array_map('trim', explode(',', (string) $allowedOriginsEnv)))),
 
-    'allowed_origins_patterns' => [
-        '#^https?://(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$#',
-    ],
+    'allowed_origins_patterns' => env('APP_ENV', 'production') === 'production'
+        ? []
+        : [
+            '#^https?://(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$#',
+        ],
 
     'allowed_headers' => ['Accept', 'Authorization', 'Content-Type', 'X-Factory', 'X-Requested-With'],
 

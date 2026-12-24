@@ -1,4 +1,5 @@
 import { AlertTriangle, Box, History, Layers, Pencil } from 'lucide-react'
+import { formatQtyForUnit } from '../../../shared/utils/dozenDisplay'
 import { formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { isZeroDecimalString } from '../../../shared/utils/validation'
 import {
@@ -57,11 +58,20 @@ export function ItemTable({
                 <div>
                   <span className="text-slate-500">الرصيد الحالي:</span>
                   <p className="text-sm font-bold text-slate-900">
-                    <span className="num-ltr">{formatQty(item.current_stock)}</span> {unitWord}
+                    {item.type === 'finished' ? (
+                      formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, true)
+                    ) : (
+                      <>
+                        <span className="num-ltr">{formatQty(item.current_stock)}</span> {unitWord}
+                      </>
+                    )}
                   </p>
                   {hasDamaged ? (
                     <p className="text-[11px] text-amber-800">
-                      توالف: <span className="num-ltr font-semibold">{formatQty(item.damaged_stock)}</span> {unitWord}
+                      توالف:{' '}
+                      <span className="font-semibold">
+                        {formatQtyForUnit(item.damaged_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
+                      </span>
                     </p>
                   ) : null}
                 </div>
@@ -170,8 +180,14 @@ export function ItemTable({
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold text-slate-900">
-                          <span className="num-ltr">{formatQty(item.current_stock)}</span>{' '}
-                          <span className="text-xs font-medium text-slate-600">{unitWord}</span>
+                          {item.type === 'finished' ? (
+                            formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, true)
+                          ) : (
+                            <>
+                              <span className="num-ltr">{formatQty(item.current_stock)}</span>{' '}
+                              <span className="text-xs font-medium text-slate-600">{unitWord}</span>
+                            </>
+                          )}
                         </span>
                         {item.is_low_stock ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -183,13 +199,14 @@ export function ItemTable({
                       {hasDamaged ? (
                         <p className="mt-0.5 text-[11px] text-amber-800">
                           توالف / فرز تاني:{' '}
-                          <span className="num-ltr font-semibold">{formatQty(item.damaged_stock)}</span>{' '}
-                          {unitWord}
+                          <span className="font-semibold">
+                            {formatQtyForUnit(item.damaged_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
+                          </span>
                         </p>
                       ) : !isZeroDecimalString(item.min_stock) ? (
                         <p className="mt-0.5 text-[11px] text-slate-500">
-                          حد التنبيه: <span className="num-ltr">{formatQty(item.min_stock)}</span>{' '}
-                          {unitWord}
+                          حد التنبيه:{' '}
+                          {formatQtyForUnit(item.min_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
                         </p>
                       ) : null}
                     </td>

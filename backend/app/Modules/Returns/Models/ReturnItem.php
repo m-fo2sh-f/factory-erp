@@ -18,6 +18,8 @@ class ReturnItem extends Model
         'quantity',
         'unit_price',
         'subtotal',
+        'unit_cost',
+        'cogs_amount',
         'condition',
         'stock_lot_id',
     ];
@@ -28,6 +30,8 @@ class ReturnItem extends Model
             'quantity' => 'decimal:3',
             'unit_price' => 'decimal:2',
             'subtotal' => 'decimal:2',
+            'unit_cost' => 'decimal:4',
+            'cogs_amount' => 'decimal:2',
         ];
     }
 

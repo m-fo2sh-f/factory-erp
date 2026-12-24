@@ -20,14 +20,27 @@ final class PartyLedgerStatementController
 
     public function __invoke(Request $request, Party $party): JsonResponse
     {
-        $from = is_string($request->query('from')) && $request->query('from') !== '' ? $request->query('from') : null;
-        $to = is_string($request->query('to')) && $request->query('to') !== '' ? $request->query('to') : null;
+        $validated = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ], [
+            'from.date_format' => 'صيغة تاريخ البداية غير صحيحة',
+            'to.date_format' => 'صيغة تاريخ النهاية غير صحيحة',
+            'to.after_or_equal' => 'تاريخ النهاية يجب أن يكون بعد أو يساوي تاريخ البداية',
+        ]);
+
+        $from = isset($validated['from']) && $validated['from'] !== '' ? (string) $validated['from'] : null;
+        $to = isset($validated['to']) && $validated['to'] !== '' ? (string) $validated['to'] : null;
 
         $openingForPeriod = '0.00';
         if ($from !== null) {
+            // Always fold opening_balance entries into the starting balance regardless of creation date.
             $before = PartyLedgerEntry::query()
                 ->where('party_id', $party->id)
-                ->where('transaction_date', '<', $from)
+                ->where(static function ($q) use ($from): void {
+                    $q->where('transaction_date', '<', $from)
+                        ->orWhere('entry_type', 'opening_balance');
+                })
                 ->selectRaw('COALESCE(SUM(addition), 0) AS total_add, COALESCE(SUM(deduction), 0) AS total_ded')
                 ->first();
             $beforeAdd = DecimalMath::money((string) ($before?->total_add ?? '0'));
@@ -41,7 +54,8 @@ final class PartyLedgerStatementController
             ->orderBy('id');
 
         if ($from !== null) {
-            $query->where('transaction_date', '>=', $from);
+            $query->where('transaction_date', '>=', $from)
+                ->where('entry_type', '!=', 'opening_balance');
         }
         if ($to !== null) {
             $query->where('transaction_date', '<=', $to);

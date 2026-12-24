@@ -101,12 +101,14 @@ describe('SalesSection', () => {
     expect(await screen.findByText('لا توجد فواتير بيع مسجلة بعد')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'فاتورة بيع جديدة' }))
-    await screen.findByRole('option', { name: 'الحاج شعبان ومحمود' })
+    const traderInput = screen.getByLabelText('التاجر')
+    fireEvent.focus(traderInput)
+    const traderOption = await screen.findByRole('button', { name: /الحاج شعبان ومحمود/ })
+    fireEvent.mouseDown(traderOption)
 
-    fireEvent.change(screen.getByLabelText('التاجر'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('الموديل #1'), { target: { value: '2' } })
     await waitFor(() => {
-      expect(screen.getByLabelText('السعر')).toHaveValue('1710.00')
+      expect(screen.getByLabelText('سعر الدستة')).toHaveValue('1710.00')
     })
 
     fireEvent.change(screen.getByLabelText('عدد الطرود (اختياري)'), { target: { value: '1' } })
@@ -123,7 +125,7 @@ describe('SalesSection', () => {
           party_id: 1,
           packages_count: 1,
           paid_amount: '5000',
-          items: [{ item_id: 2, stock_bucket: 'normal', quantity: '7.5', unit_price: '1710.00' }],
+          items: [{ item_id: 2, stock_bucket: 'normal', quantity: '7.5', price_mode: 'dozen', unit_price: '1710.00' }],
         }),
       )
       expect(screen.getByText('تم حفظ فاتورة البيع رقم 000001 وخصم البضاعة من المخزن بنجاح')).toBeInTheDocument()

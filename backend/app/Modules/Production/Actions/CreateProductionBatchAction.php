@@ -67,6 +67,11 @@ final class CreateProductionBatchAction
                     'finished_item_id' => ["الموديل ({$finishedItem->name}) موقوف حالياً"],
                 ]);
             }
+            if ($finishedItem->unit === 'piece' && ! DecimalMath::isWholeNumber($producedQty)) {
+                throw ValidationException::withMessages([
+                    'produced_quantity' => ['الكمية المنتجة للأصناف بالقطعة يجب أن تكون عدداً صحيحاً بدون كسور'],
+                ]);
+            }
 
             foreach ($rawMaterials as $idx => $mat) {
                 /** @var Item|null $matItem */
@@ -132,7 +137,17 @@ final class CreateProductionBatchAction
             }
 
             $totalMaterialCost = DecimalMath::sumMoney($materialCosts);
+            if (DecimalMath::exceedsMaxMoney($totalMaterialCost)) {
+                throw ValidationException::withMessages([
+                    'materials' => ['إجمالي تكلفة الخامات يتجاوز الحد الأقصى المسموح به'],
+                ]);
+            }
             $unitCost = DecimalMath::costPerUnit($totalMaterialCost, $producedQty);
+            if (DecimalMath::exceedsMaxCost($unitCost)) {
+                throw ValidationException::withMessages([
+                    'produced_quantity' => ['تكلفة الوحدة الناتجة تتجاوز الحد الأقصى المسموح به'],
+                ]);
+            }
 
             $batch->update([
                 'total_material_cost' => $totalMaterialCost,

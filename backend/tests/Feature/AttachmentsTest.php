@@ -38,27 +38,53 @@ final class AttachmentsTest extends TestCase
 
     public function test_isolated_image_upload_list_stream_and_delete(): void
     {
+        $supplier = $this->withFactory1()->postJson('/api/v1/parties', [
+            'name' => 'مورد اختبار',
+            'type' => 'supplier',
+            'supplier_category' => 'fabric',
+        ])->assertStatus(201)->json('data');
+
+        $fabric = $this->withFactory1()->postJson('/api/v1/items', [
+            'name' => 'قماش اختبار',
+            'type' => 'fabric',
+            'unit' => 'kg',
+        ])->assertStatus(201)->json('data');
+
+        $invoice = $this->withFactory1()->postJson('/api/v1/purchase-invoices', [
+            'party_id' => $supplier['id'],
+            'invoice_date' => '2026-12-20',
+            'items' => [['item_id' => $fabric['id'], 'gross_quantity' => '10.000', 'unit_price' => '100.00']],
+        ])->assertStatus(201)->json('data');
+
+        // Reject nonexistent attachable record
+        $this->withFactory1()->post('/api/v1/attachments', [
+            'attachable_type' => 'purchase_invoice',
+            'attachable_id' => 999999,
+            'file' => UploadedFile::fake()->image('orphan.jpg', 100, 100),
+        ])->assertStatus(422);
+
         // Reject non-image file
         $this->withFactory1()->post('/api/v1/attachments', [
             'attachable_type' => 'purchase_invoice',
-            'attachable_id' => 1,
+            'attachable_id' => $invoice['id'],
             'file' => UploadedFile::fake()->create('doc.txt', 10, 'text/plain'),
         ])->assertStatus(422);
 
         $image = UploadedFile::fake()->image('invoice.jpg', 800, 600);
         $uploaded = $this->withFactory1()->post('/api/v1/attachments', [
             'attachable_type' => 'purchase_invoice',
-            'attachable_id' => 1,
+            'attachable_id' => $invoice['id'],
             'caption' => 'صورة فاتورة المورد',
             'file' => $image,
         ])->assertStatus(201)->json('data');
 
-        $this->withFactory1()->getJson('/api/v1/attachments?attachable_type=purchase_invoice&attachable_id=1')
+        $this->withFactory1()->getJson("/api/v1/attachments?attachable_type=purchase_invoice&attachable_id={$invoice['id']}")
             ->assertOk()
             ->assertJsonCount(1, 'data');
 
         $this->withFactory1()->get("/api/v1/attachments/{$uploaded['id']}/file")
-            ->assertOk();
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
 
         // Cross-factory isolation
         $this->withFactory2()->get("/api/v1/attachments/{$uploaded['id']}/file")
@@ -67,7 +93,7 @@ final class AttachmentsTest extends TestCase
         $this->withFactory1()->deleteJson("/api/v1/attachments/{$uploaded['id']}")
             ->assertOk();
 
-        $this->withFactory1()->getJson('/api/v1/attachments?attachable_type=purchase_invoice&attachable_id=1')
+        $this->withFactory1()->getJson("/api/v1/attachments?attachable_type=purchase_invoice&attachable_id={$invoice['id']}")
             ->assertOk()
             ->assertJsonCount(0, 'data');
     }

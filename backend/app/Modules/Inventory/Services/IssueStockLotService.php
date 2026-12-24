@@ -48,8 +48,22 @@ final class IssueStockLotService implements StockLotIssuerInterface
             $item = Item::query()->where('id', $itemId)->lockForUpdate()->firstOrFail();
 
             if (DecimalMath::lt((string) $item->current_stock, $safeQty)) {
+                $unitLabels = [
+                    'kg' => 'كيلو',
+                    'piece' => 'قطعة',
+                    'dozen' => 'دستة',
+                    'cone' => 'بكرة',
+                    'pack' => 'باكو',
+                ];
+                $unitWord = $unitLabels[$item->unit] ?? $item->unit;
+                $availableText = "{$item->current_stock} {$unitWord}";
+                if ($item->unit === 'dozen') {
+                    $pieces = DecimalMath::mul((string) $item->current_stock, (string) max(1, (int) $item->pieces_per_unit), 0);
+                    $availableText = "{$pieces} قطعة ({$item->current_stock} دستة)";
+                }
+
                 throw ValidationException::withMessages([
-                    'quantity' => ["الرصيد المتاح للصنف ({$item->name}) هو {$item->current_stock} فقط"],
+                    'quantity' => ["الرصيد المتاح للصنف ({$item->name}) هو {$availableText} فقط"],
                 ]);
             }
 

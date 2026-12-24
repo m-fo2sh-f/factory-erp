@@ -1,0 +1,174 @@
+import { Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDebouncedValue } from '../../../shared/hooks/useDebouncedValue'
+import { usePartiesQuery } from '../hooks/usePartiesQuery'
+import type { PartyItem, PartyType } from '../types'
+
+interface PartySearchSelectProps {
+  id: string
+  label: string
+  partyType: PartyType
+  selectedId: string
+  initialLabel?: string
+  placeholder?: string
+  onSelect: (partyId: string, party: PartyItem | null) => void
+}
+
+export function PartySearchSelect({
+  id,
+  label,
+  partyType,
+  selectedId,
+  initialLabel = '',
+  placeholder,
+  onSelect,
+}: PartySearchSelectProps) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [isOpen, setIsOpen] = useState(false)
+  const [queryText, setQueryText] = useState('')
+  const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null)
+  const debouncedSearch = useDebouncedValue(queryText.trim(), 300)
+
+  const query = usePartiesQuery({
+    type: partyType,
+    search: debouncedSearch || undefined,
+    active_only: true,
+    per_page: 20,
+  })
+
+  const suggestions = useMemo(() => query.data?.data ?? [], [query.data])
+
+  const resolvedSelectedName = useMemo(() => {
+    if (!selectedId) return ''
+    if (chosen && chosen.id === selectedId) return chosen.name
+    const matched = suggestions.find((p) => String(p.id) === selectedId)
+    if (matched) return matched.name
+    return initialLabel
+  }, [selectedId, chosen, suggestions, initialLabel])
+
+  const displayValue = isOpen ? queryText : resolvedSelectedName
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false)
+        setQueryText('')
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const defaultPlaceholder =
+    partyType === 'trader' ? 'ابحث باسم التاجر أو رقم الموبايل...' : 'ابحث باسم المورد أو رقم الموبايل...'
+
+  const handleChoose = (party: PartyItem) => {
+    setChosen({ id: String(party.id), name: party.name })
+    setQueryText('')
+    setIsOpen(false)
+    onSelect(String(party.id), party)
+  }
+
+  const handleClear = () => {
+    setChosen(null)
+    setQueryText('')
+    onSelect('', null)
+    setIsOpen(true)
+  }
+
+  return (
+    <div ref={containerRef} className="relative flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-slate-800">
+        {label}
+      </label>
+      <div className="relative">
+        <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          id={id}
+          type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-autocomplete="list"
+          aria-controls={`${id}_listbox`}
+          autoComplete="off"
+          value={displayValue}
+          placeholder={placeholder ?? defaultPlaceholder}
+          onFocus={() => {
+            setQueryText(resolvedSelectedName)
+            setIsOpen(true)
+          }}
+          onChange={(e) => {
+            const next = e.target.value
+            setQueryText(next)
+            setIsOpen(true)
+            if (selectedId && next !== resolvedSelectedName) {
+              setChosen(null)
+              onSelect('', null)
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setIsOpen(false)
+              setQueryText('')
+            }
+          }}
+          className={`min-h-11 w-full rounded-lg border bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A5F] focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/15 ${
+            selectedId ? 'border-[#1E3A5F]/60 font-semibold' : 'border-slate-300'
+          }`}
+        />
+        {displayValue || selectedId ? (
+          <button
+            type="button"
+            aria-label="مسح الاختيار"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              handleClear()
+            }}
+            className="absolute left-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+
+      {isOpen ? (
+        <ul
+          id={`${id}_listbox`}
+          role="listbox"
+          className="absolute top-full right-0 z-40 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+        >
+          {query.isFetching && suggestions.length === 0 ? (
+            <li className="px-3 py-2.5 text-center text-xs text-slate-500">جاري البحث...</li>
+          ) : suggestions.length === 0 ? (
+            <li className="px-3 py-2.5 text-center text-xs text-slate-500">
+              {partyType === 'trader' ? 'لا يوجد تاجر مطابق للبحث' : 'لا يوجد مورد مطابق للبحث'}
+            </li>
+          ) : (
+            suggestions.map((party) => {
+              const isSelected = String(party.id) === selectedId
+              return (
+                <li key={party.id} role="option" aria-selected={isSelected}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      handleChoose(party)
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-right text-sm transition-colors hover:bg-slate-50 ${
+                      isSelected ? 'bg-sky-50 font-semibold text-[#1E3A5F]' : 'text-slate-800'
+                    }`}
+                  >
+                    <span className="truncate">{party.name}</span>
+                    {party.phone ? (
+                      <span className="num-ltr shrink-0 text-xs text-slate-500">{party.phone}</span>
+                    ) : null}
+                  </button>
+                </li>
+              )
+            })
+          )}
+        </ul>
+      ) : null}
+    </div>
+  )
+}

@@ -39,6 +39,11 @@ final class CreatePurchaseInvoiceAction
             $discount = DecimalMath::money((string) ($data['discount'] ?? '0.00'));
             $paidAmount = DecimalMath::money((string) ($data['paid_amount'] ?? '0.00'));
             $paymentMethod = (string) ($data['payment_method'] ?? 'cash');
+            $chequeAmount = DecimalMath::money((string) ($data['cheque_amount'] ?? '0.00'));
+            $chequeNumber = StringNormalizer::nullableTrim($data['cheque_number'] ?? null);
+            $chequeDueDate = isset($data['cheque_due_date']) && trim((string) $data['cheque_due_date']) !== ''
+                ? trim((string) $data['cheque_due_date'])
+                : null;
             $supplierRef = StringNormalizer::nullableTrim($data['supplier_invoice_ref'] ?? null);
 
             // Lock ordering step 1: parties
@@ -76,6 +81,19 @@ final class CreatePurchaseInvoiceAction
                 throw ValidationException::withMessages([
                     'paid_amount' => ['المبلغ المدفوع لا يمكن أن يزيد عن صافي الفاتورة — سجل الزيادة كدفعة مستقلة'],
                 ]);
+            }
+            if (DecimalMath::isPositive($chequeAmount)) {
+                if ($chequeDueDate === null) {
+                    throw ValidationException::withMessages([
+                        'cheque_due_date' => ['يرجى تحديد تاريخ استحقاق الشيك الآجل'],
+                    ]);
+                }
+                $paidPlusCheque = DecimalMath::addMoney($paidAmount, $chequeAmount);
+                if (DecimalMath::gt($paidPlusCheque, $totalAmount)) {
+                    throw ValidationException::withMessages([
+                        'cheque_amount' => ['مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة'],
+                    ]);
+                }
             }
 
             $effectiveLineCosts = $this->discountAllocator->allocateNetLineCosts(
@@ -146,6 +164,21 @@ final class CreatePurchaseInvoiceAction
                     createdBy: $userId,
                     referenceType: 'purchase_invoice',
                     referenceId: $invoice->id,
+                );
+            }
+
+            if (DecimalMath::isPositive($chequeAmount) && $chequeDueDate !== null) {
+                $this->paymentRecorder->recordPendingCheque(
+                    partyId: $party->id,
+                    direction: 'out',
+                    amount: $chequeAmount,
+                    paymentDate: $invoiceDate,
+                    dueDate: $chequeDueDate,
+                    createdBy: $userId,
+                    chequeNumber: $chequeNumber,
+                    referenceType: 'purchase_invoice',
+                    referenceId: $invoice->id,
+                    notes: "شيك آجل مع فاتورة شراء {$invoice->invoice_number}",
                 );
             }
 

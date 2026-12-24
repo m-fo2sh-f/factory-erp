@@ -41,12 +41,25 @@ final class StoreReturnRequest extends FormRequest
     {
         return [
             'type.required' => 'يرجى تحديد نوع المرتجع',
+            'type.in' => 'نوع المرتجع غير صحيح',
             'party_id.required' => 'يرجى اختيار التاجر أو المورد',
+            'party_id.integer' => 'معرف التاجر أو المورد غير صحيح',
+            'original_invoice_id.integer' => 'رقم الفاتورة الأصلية غير صحيح',
             'return_date.required' => 'يرجى تحديد تاريخ المرتجع',
+            'return_date.date_format' => 'صيغة تاريخ المرتجع غير صحيحة',
             'refunded_amount.string' => 'المبلغ المردود يجب أن يُرسل كنص رقمي دقيق',
+            'refunded_amount.regex' => 'صيغة المبلغ المردود غير صحيحة',
+            'notes.max' => 'الملاحظات يجب ألا تتجاوز 1000 حرف',
             'items.required' => 'يجب إضافة صنف واحد على الأقل للمرتجع',
+            'items.min' => 'يجب إضافة صنف واحد على الأقل للمرتجع',
+            'items.*.item_id.required' => 'يرجى اختيار الصنف في كل سطر',
+            'items.*.quantity.required' => 'يرجى إدخال الكمية في كل سطر',
             'items.*.quantity.string' => 'الكمية يجب أن تُرسل كنص رقمي دقيق',
+            'items.*.quantity.regex' => 'صيغة الكمية غير صحيحة (حد أقصى 3 أرقام عشرية)',
+            'items.*.unit_price.required' => 'يرجى إدخال السعر في كل سطر',
             'items.*.unit_price.string' => 'السعر يجب أن يُرسل كنص رقمي دقيق',
+            'items.*.unit_price.regex' => 'صيغة السعر غير صحيحة',
+            'items.*.condition.in' => 'حالة الصنف المرتجع غير صحيحة',
         ];
     }
 }

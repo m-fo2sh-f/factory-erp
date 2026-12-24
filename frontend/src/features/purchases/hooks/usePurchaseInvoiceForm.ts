@@ -6,7 +6,6 @@ import { compareDecimal, subDecimal, sumDecimal } from '../../../shared/utils/de
 import { isNonNegativeMoney } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
-import { usePartiesQuery } from '../../parties/hooks/usePartiesQuery'
 import { createPurchaseInvoiceRequest, fetchSupplierLastPrice } from '../api/purchasesApi'
 import type { ImmediatePaymentMethod, PurchaseInvoice } from '../types'
 import { invalidatePurchaseCaches } from '../utils/purchaseCache'
@@ -27,26 +26,26 @@ export function usePurchaseInvoiceForm(
   const { factoryKey } = useAuth()
   const lastPriceSeq = useRef(0)
 
-  const suppliersQuery = usePartiesQuery({ type: 'supplier', active_only: true, per_page: 100 })
   const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
   const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
 
-  const suppliers = suppliersQuery.data?.data ?? []
   const purchasableItems = useMemo(
     () => [...(fabricsQuery.data?.data ?? []), ...(suppliesQuery.data?.data ?? [])],
     [fabricsQuery.data, suppliesQuery.data],
   )
 
   const [partyId, setPartyId] = useState(copyFrom ? String(copyFrom.party_id) : '')
-  const [supplierInvoiceRef, setSupplierInvoiceRef] = useState(copyFrom?.supplier_invoice_ref ?? '')
-  const [invoiceDate, setInvoiceDate] = useState(copyFrom?.invoice_date ?? todayIso())
+  const [supplierInvoiceRef, setSupplierInvoiceRef] = useState('')
+  const [invoiceDate, setInvoiceDate] = useState(todayIso())
   const [discount, setDiscount] = useState(
     copyFrom && compareDecimal(copyFrom.discount, '0', 2) > 0 ? copyFrom.discount : '',
   )
-  const [paidAmount, setPaidAmount] = useState(
-    copyFrom && compareDecimal(copyFrom.paid_amount, '0', 2) > 0 ? copyFrom.paid_amount : '',
-  )
+  const [paidAmount, setPaidAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<ImmediatePaymentMethod>('cash')
+  const [hasCheque, setHasCheque] = useState(false)
+  const [chequeAmount, setChequeAmount] = useState('')
+  const [chequeNumber, setChequeNumber] = useState('')
+  const [chequeDueDate, setChequeDueDate] = useState('')
   const [notes, setNotes] = useState(copyFrom?.notes ?? '')
   const [lines, setLines] = useState<PurchaseFormLine[]>(() => linesFromCopiedInvoice(copyFrom))
   const [status, setStatus] = useState<FormStatusMessage>(null)
@@ -59,10 +58,19 @@ export function usePurchaseInvoiceForm(
   const totalAmount = subDecimal(subtotal, safeDiscount, 2)
   const safePaid = paidAmount.trim() !== '' && isNonNegativeMoney(paidAmount) ? paidAmount.trim() : '0.00'
   const remainingAmount = subDecimal(totalAmount, safePaid, 2)
+  const safeCheque =
+    hasCheque && chequeAmount.trim() !== '' && isNonNegativeMoney(chequeAmount) ? chequeAmount.trim() : '0.00'
+  const remainingAfterCheque = subDecimal(remainingAmount, safeCheque, 2)
 
   const partyIdRef = useRef(partyId)
 
-  const applyPriceHint = async (targetPartyId: string, lineIndex: number, itemId: string, seq: number) => {
+  const applyPriceHint = async (
+    targetPartyId: string,
+    lineIndex: number,
+    itemId: string,
+    seq: number,
+    replaceablePrice: string,
+  ) => {
     if (!targetPartyId || !itemId) return
     try {
       const result = await fetchSupplierLastPrice(Number(targetPartyId), Number(itemId))
@@ -70,24 +78,30 @@ export function usePurchaseInvoiceForm(
       if (result.unit_price && compareDecimal(result.unit_price, '0', 2) > 0) {
         setLines((prev) =>
           prev.map((line, idx) =>
-            idx === lineIndex && line.item_id === itemId && line.unit_price === ''
+            idx === lineIndex &&
+            line.item_id === itemId &&
+            (line.unit_price === '' || line.unit_price === replaceablePrice)
               ? { ...line, unit_price: result.unit_price }
               : line,
           ),
         )
       }
     } catch {
-      // Manual entry remains available if price hint lookup fails
+      // Keep default inventory price / manual entry available
     }
   }
 
   const handleSelectSupplier = (nextPartyId: string) => {
     setPartyId(nextPartyId)
     partyIdRef.current = nextPartyId
+    if (!nextPartyId) return
     const seq = ++lastPriceSeq.current
     lines.forEach((line, idx) => {
-      if (line.item_id && line.unit_price === '') {
-        void applyPriceHint(nextPartyId, idx, line.item_id, seq)
+      if (!line.item_id) return
+      const found = purchasableItems.find((entry) => String(entry.id) === line.item_id)
+      const fallback = found?.default_cost_price ?? ''
+      if (line.unit_price === '' || line.unit_price === fallback) {
+        void applyPriceHint(nextPartyId, idx, line.item_id, seq, fallback)
       }
     })
   }
@@ -95,6 +109,10 @@ export function usePurchaseInvoiceForm(
   const handleSelectItem = (index: number, nextItemId: string) => {
     const item = purchasableItems.find((entry) => String(entry.id) === nextItemId)
     const supportsWeightDeduction = item ? item.type === 'fabric' || item.unit === 'kg' : false
+    const defaultCost =
+      item?.default_cost_price && compareDecimal(item.default_cost_price, '0', 2) > 0
+        ? item.default_cost_price
+        : ''
 
     setLines((prev) =>
       prev.map((line, idx) =>
@@ -102,7 +120,7 @@ export function usePurchaseInvoiceForm(
           ? {
               ...line,
               item_id: nextItemId,
-              unit_price: '',
+              unit_price: defaultCost,
               custom_subtotal: '',
               rolls_count: item?.type === 'fabric' ? line.rolls_count : '',
               tare_weight: supportsWeightDeduction ? line.tare_weight : '',
@@ -114,7 +132,7 @@ export function usePurchaseInvoiceForm(
     if (partyId && nextItemId) {
       partyIdRef.current = partyId
       const seq = ++lastPriceSeq.current
-      void applyPriceHint(partyId, index, nextItemId, seq)
+      void applyPriceHint(partyId, index, nextItemId, seq, defaultCost)
     }
   }
 
@@ -127,6 +145,13 @@ export function usePurchaseInvoiceForm(
         discount: discount.trim() || '0.00',
         paid_amount: paidAmount.trim() || '0.00',
         payment_method: paymentMethod,
+        ...(hasCheque && chequeAmount.trim()
+          ? {
+              cheque_amount: chequeAmount.trim(),
+              cheque_number: chequeNumber.trim() || null,
+              cheque_due_date: chequeDueDate || null,
+            }
+          : {}),
         notes: notes.trim() || null,
         items: lines.map((line) => ({
           item_id: Number(line.item_id),
@@ -168,14 +193,27 @@ export function usePurchaseInvoiceForm(
       setStatus({ type: 'error', text: error })
       return
     }
+    if (hasCheque && chequeAmount.trim()) {
+      if (!isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
+        setStatus({ type: 'error', text: 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر' })
+        return
+      }
+      if (!chequeDueDate) {
+        setStatus({ type: 'error', text: 'يرجى تحديد تاريخ استحقاق الشيك الآجل' })
+        return
+      }
+      if (compareDecimal(safeCheque, remainingAmount, 2) > 0) {
+        setStatus({ type: 'error', text: 'مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة' })
+        return
+      }
+    }
     mutation.mutate()
   }
 
   return {
-    suppliers,
     purchasableItems,
-    isLoadingOptions: suppliersQuery.isLoading || fabricsQuery.isLoading || suppliesQuery.isLoading,
-    isOptionsError: suppliersQuery.isError || fabricsQuery.isError || suppliesQuery.isError,
+    isLoadingOptions: fabricsQuery.isLoading || suppliesQuery.isLoading,
+    isOptionsError: fabricsQuery.isError || suppliesQuery.isError,
     partyId,
     handleSelectSupplier,
     supplierInvoiceRef,
@@ -188,6 +226,16 @@ export function usePurchaseInvoiceForm(
     setPaidAmount,
     paymentMethod,
     setPaymentMethod,
+    hasCheque,
+    setHasCheque,
+    chequeAmount,
+    setChequeAmount,
+    chequeNumber,
+    setChequeNumber,
+    chequeDueDate,
+    setChequeDueDate,
+    safeCheque,
+    remainingAfterCheque,
     notes,
     setNotes,
     lines,

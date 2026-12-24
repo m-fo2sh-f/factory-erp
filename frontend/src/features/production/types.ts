@@ -102,6 +102,7 @@ export const MOVEMENT_REFERENCE_LABELS: Record<string, string> = {
   shop_floor_issue: 'صرف للصالة',
   shop_floor_issue_cancel: 'إلغاء صرف للصالة',
   stock_adjustment: 'تسوية مخزن',
+  stock_adjustment_cancel: 'إلغاء تسوية مخزن',
   sales_invoice: 'فاتورة بيع',
   sales_invoice_cancel: 'إلغاء فاتورة بيع',
   return: 'مرتجع',

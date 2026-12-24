@@ -1,6 +1,7 @@
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
-import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
+import { formatQtyForUnit } from '../../../shared/utils/dozenDisplay'
+import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
 import { useItemDetailQuery } from '../hooks/useItemDetailQuery'
 import { ITEM_SHORT_UNIT_LABELS, STOCK_LOT_SOURCE_LABELS, type CatalogItem } from '../types'
 
@@ -17,7 +18,7 @@ export function ItemLotsModal({ item, onClose }: ItemLotsModalProps) {
   return (
     <ModalDialog
       title={`مصادر ودفعات: ${item.name}`}
-      description={`الرصيد السليم الحالي بالمخزن: ${formatQty(item.current_stock)} ${unitWord}`}
+      description={`الرصيد السليم الحالي بالمخزن: ${formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}`}
       maxWidthClass="max-w-2xl"
       onClose={onClose}
     >
@@ -60,10 +61,10 @@ export function ItemLotsModal({ item, onClose }: ItemLotsModalProps) {
 
                   <div className="text-right sm:text-left">
                     <p className="text-sm font-bold text-[#1E3A5F]">
-                      متبقي: <span className="num-ltr">{formatQty(lot.remaining_qty)}</span> {unitWord}
+                      متبقي: {formatQtyForUnit(lot.remaining_qty, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
                     </p>
                     <p className="text-slate-600">
-                      من أصل <span className="num-ltr">{formatQty(lot.initial_qty)}</span> • بسعر{' '}
+                      من أصل {formatQtyForUnit(lot.initial_qty, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')} • بسعر{' '}
                       <span className="num-ltr font-semibold">{formatMoney(lot.unit_cost)}</span> جنيه/{unitWord}
                     </p>
                   </div>

@@ -10,6 +10,7 @@ use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
+use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,17 @@ final class CancelSalesInvoiceAction
             $invoice = SalesInvoice::query()->where('id', $invoiceId)->lockForUpdate()->firstOrFail();
             if ($invoice->status === 'cancelled') {
                 throw ValidationException::withMessages(['invoice' => ['تم إلغاء هذه الفاتورة مسبقاً']]);
+            }
+
+            $hasActiveReturn = ReturnDocument::query()
+                ->where('type', 'sales_return')
+                ->where('status', 'posted')
+                ->where('original_invoice_id', $invoice->id)
+                ->exists();
+            if ($hasActiveReturn) {
+                throw ValidationException::withMessages([
+                    'invoice' => ['لا يمكن إلغاء هذه الفاتورة لوجود مرتجع نشط مرتبط بها — ألغِ المرتجع أولاً'],
+                ]);
             }
 
             $lines = $invoice->items()->orderBy('id')->get();

@@ -11,7 +11,7 @@ import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { SelectField } from '../../../shared/components/SelectField'
 import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
-import { isPositiveQty } from '../../../shared/utils/validation'
+import { isPositiveMoney } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 
@@ -42,6 +42,11 @@ export function ExpensesPage() {
   const { factoryKey } = useAuth()
   const [modalOpen, setModalOpen] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
+  const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [filterCat, setFilterCat] = useState('')
+  const [filterFrom, setFilterFrom] = useState('')
+  const [filterTo, setFilterTo] = useState('')
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
   const [expenseDate, setExpenseDate] = useState(todayIso())
   const [category, setCategory] = useState<ExpenseCategory>('salaries')
   const [description, setDescription] = useState('')
@@ -50,11 +55,19 @@ export function ExpensesPage() {
   const [formError, setFormError] = useState<string | null>(null)
 
   const query = useQuery({
-    queryKey: ['expenses', factoryKey],
+    queryKey: ['expenses', factoryKey, filterCat, filterFrom, filterTo],
     queryFn: async ({ signal }) => {
       const res = await apiClient.get<
         PaginatedWithSummaryEnvelope<ExpenseRow, { total_posted_amount: string }>
-      >('/expenses', { params: { per_page: 50 }, signal })
+      >('/expenses', {
+        params: {
+          per_page: 50,
+          category: filterCat || undefined,
+          from: filterFrom || undefined,
+          to: filterTo || undefined,
+        },
+        signal,
+      })
       return res.data
     },
     enabled: Boolean(factoryKey),
@@ -86,8 +99,14 @@ export function ExpensesPage() {
   const cancelMutation = useMutation({
     mutationFn: (id: number) => apiClient.post(`/expenses/${id}/cancel`),
     onSuccess: async () => {
+      setConfirmCancelId(null)
+      setErrorBanner(null)
       await invalidate()
       setBanner('تم إلغاء المصروف بنجاح')
+    },
+    onError: (err) => {
+      setConfirmCancelId(null)
+      setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء المصروف'))
     },
   })
 
@@ -95,7 +114,7 @@ export function ExpensesPage() {
     e.preventDefault()
     setFormError(null)
     if (!description.trim()) return setFormError('يرجى كتابة بيان المصروف')
-    if (!isPositiveQty(amount)) return setFormError('يرجى إدخال مبلغ صحيح أكبر من صفر')
+    if (!isPositiveMoney(amount)) return setFormError('يرجى إدخال مبلغ صحيح أكبر من صفر (بحد أقصى خانتين عشريتين)')
     createMutation.mutate()
   }
 
@@ -110,6 +129,7 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => {
+              setExpenseDate(todayIso())
               setDescription('')
               setAmount('')
               setNotes('')
@@ -132,7 +152,27 @@ export function ExpensesPage() {
         </p>
       </div>
 
+      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
+        <SelectField
+          id="exp_filter_cat"
+          label="تصفية حسب البند"
+          compact
+          value={filterCat}
+          onChange={setFilterCat}
+          options={[
+            { value: '', label: 'كل البنود' },
+            ...(Object.entries(CATEGORY_LABELS) as [ExpenseCategory, string][]).map(([value, label]) => ({
+              value,
+              label,
+            })),
+          ]}
+        />
+        <TextInputField id="exp_filter_from" label="من تاريخ" type="date" compact dir="ltr" value={filterFrom} onChange={setFilterFrom} />
+        <TextInputField id="exp_filter_to" label="إلى تاريخ" type="date" compact dir="ltr" value={filterTo} onChange={setFilterTo} />
+      </div>
+
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
+      {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
       {query.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
@@ -158,13 +198,35 @@ export function ExpensesPage() {
                   <span className="num-ltr">{formatMoney(e.amount)}</span> جنيه
                 </p>
                 {e.status === 'posted' ? (
-                  <button
-                    type="button"
-                    onClick={() => cancelMutation.mutate(e.id)}
-                    className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700"
-                  >
-                    إلغاء
-                  </button>
+                  confirmCancelId === e.id ? (
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => cancelMutation.mutate(e.id)}
+                        className="min-h-9 rounded-lg bg-red-700 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        تأكيد الإلغاء
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => setConfirmCancelId(null)}
+                        className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700"
+                      >
+                        تراجع
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={cancelMutation.isPending}
+                      onClick={() => setConfirmCancelId(e.id)}
+                      className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                    >
+                      إلغاء
+                    </button>
+                  )
                 ) : (
                   <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
                     ملغي

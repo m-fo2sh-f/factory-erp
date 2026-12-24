@@ -32,6 +32,7 @@ export function ShopFloorIssuesSection() {
   const [notes, setNotes] = useState('')
   const [rows, setRows] = useState([{ item_id: '', quantity: '' }])
   const [formError, setFormError] = useState<string | null>(null)
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['shop-floor-issues', factoryKey, page],
@@ -136,14 +137,38 @@ export function ShopFloorIssuesSection() {
                     </p>
                   </div>
                   {iss.status === 'posted' ? (
-                    <button
-                      type="button"
-                      disabled={cancelMutation.isPending}
-                      onClick={() => cancelMutation.mutate(iss.id)}
-                      className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
-                    >
-                      إلغاء الإذن
-                    </button>
+                    confirmCancelId === iss.id ? (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => {
+                            cancelMutation.mutate(iss.id)
+                            setConfirmCancelId(null)
+                          }}
+                          className="min-h-9 rounded-lg bg-red-700 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                        >
+                          تأكيد الإلغاء
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => setConfirmCancelId(null)}
+                          className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700"
+                        >
+                          تراجع
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => setConfirmCancelId(iss.id)}
+                        className="min-h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                      >
+                        إلغاء الإذن
+                      </button>
+                    )
                   ) : (
                     <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
                       ملغي

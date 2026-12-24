@@ -1,7 +1,23 @@
 :80 {
 	encode zstd gzip
 
-	# Route all Laravel API requests to php-cgi (same origin — zero CORS)
+	request_body {
+		max_size 25MB
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	# Route Laravel health check and API requests to php-cgi (same origin — zero CORS)
+	handle /up {
+		root * C:/tantawi/backend/public
+		php_fastcgi 127.0.0.1:9000
+	}
+
 	handle /api/* {
 		root * C:/tantawi/backend/public
 		php_fastcgi 127.0.0.1:9000

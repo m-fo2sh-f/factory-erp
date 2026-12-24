@@ -58,11 +58,16 @@ export interface CreateSalesInvoicePayload {
   discount: string
   paid_amount: string
   payment_method: ImmediatePaymentMethod
+  cheque_amount?: string
+  cheque_number?: string | null
+  cheque_due_date?: string | null
   notes: string | null
   items: {
     item_id: number
     stock_bucket: SalesStockBucket
     quantity: string
+    total_pieces?: number
+    price_mode?: 'piece' | 'dozen'
     unit_price: string
   }[]
 }

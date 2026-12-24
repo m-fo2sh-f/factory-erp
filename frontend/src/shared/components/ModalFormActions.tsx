@@ -17,8 +17,9 @@ export function ModalFormActions({
     <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
       <button
         type="button"
+        disabled={isSaving}
         onClick={onCancel}
-        className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
       >
         إلغاء
       </button>

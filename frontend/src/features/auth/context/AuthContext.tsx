@@ -34,7 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     return registerUnauthorizedHandler((failedFactory) => {
-      queryClient.removeQueries({ queryKey: ['auth', 'me', failedFactory] })
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey.includes(failedFactory),
+      })
       setTokenRevision((prev) => prev + 1)
     })
   }, [queryClient])
@@ -80,7 +82,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Clear local session even if token was already invalidated.
     } finally {
       clearFactoryToken(factoryKey)
-      queryClient.removeQueries({ queryKey: ['auth', 'me', factoryKey] })
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey.includes(factoryKey),
+      })
       setTokenRevision((prev) => prev + 1)
     }
   }, [factoryKey, queryClient])

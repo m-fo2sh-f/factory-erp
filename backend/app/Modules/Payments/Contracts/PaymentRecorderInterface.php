@@ -22,6 +22,19 @@ interface PaymentRecorderInterface
         ?string $notes = null,
     ): Payment;
 
+    public function recordPendingCheque(
+        int $partyId,
+        string $direction,
+        string $amount,
+        string $paymentDate,
+        string $dueDate,
+        int $createdBy,
+        ?string $chequeNumber = null,
+        ?string $referenceType = null,
+        ?int $referenceId = null,
+        ?string $notes = null,
+    ): Payment;
+
     public function cancelLinkedClearedPayments(
         string $referenceType,
         int $referenceId,

@@ -78,6 +78,7 @@ final class CreatePaymentAction
                     default => 'دفعة نقدي',
                 };
                 $desc = $notes ? "{$label} {$paymentNumber} — {$notes}" : "{$label} {$paymentNumber}";
+                $desc = mb_substr($desc, 0, 255);
 
                 $this->ledger->appendEntry(
                     partyId: $party->id,

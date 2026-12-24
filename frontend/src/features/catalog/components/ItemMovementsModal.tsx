@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { FilterTabs } from '../../../shared/components/FilterTabs'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
-import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
+import { formatQtyForUnit } from '../../../shared/utils/dozenDisplay'
+import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { fetchItemMovements } from '../../production/api/productionApi'
 import { MOVEMENT_REFERENCE_LABELS } from '../../production/types'
@@ -32,8 +33,8 @@ export function ItemMovementsModal({ item, onClose }: ItemMovementsModalProps) {
       title={`كارت حركة الصنف: ${item.name}`}
       description={
         bucket === 'normal'
-          ? `الرصيد السليم الحالي: ${formatQty(item.current_stock)} ${unitWord}`
-          : `رصيد التوالف / الفرز التاني: ${formatQty(item.damaged_stock)} ${unitWord}`
+          ? `الرصيد السليم الحالي: ${formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}`
+          : `رصيد التوالف / الفرز التاني: ${formatQtyForUnit(item.damaged_stock, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}`
       }
       maxWidthClass="max-w-2xl"
       onClose={onClose}
@@ -81,11 +82,15 @@ export function ItemMovementsModal({ item, onClose }: ItemMovementsModalProps) {
                   </div>
                   <div className="text-right sm:text-left">
                     <p className={`text-sm font-bold ${isIn ? 'text-emerald-800' : 'text-amber-800'}`}>
-                      {isIn ? '+' : '−'} <span className="num-ltr">{formatQty(mv.quantity)}</span> {unitWord}
+                      {isIn ? '+' : '−'}{' '}
+                      {formatQtyForUnit(mv.quantity, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
                     </p>
                     <p className="text-slate-600">
-                      الرصيد بعدها: <span className="num-ltr font-semibold">{formatQty(mv.stock_after)}</span> •{' '}
-                      تكلفة: <span className="num-ltr">{formatMoney(mv.unit_cost)}</span> جنيه
+                      الرصيد بعدها:{' '}
+                      <span className="font-semibold">
+                        {formatQtyForUnit(mv.stock_after, item.unit, unitWord, item.pieces_per_unit, item.type === 'finished')}
+                      </span>{' '}
+                      • تكلفة: <span className="num-ltr">{formatMoney(mv.unit_cost)}</span> جنيه
                     </p>
                   </div>
                 </div>

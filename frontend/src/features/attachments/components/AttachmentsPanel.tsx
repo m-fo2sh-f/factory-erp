@@ -17,24 +17,43 @@ interface AttachmentItem {
 
 function AuthenticatedThumbnail({ attachmentId, alt }: { attachmentId: number; alt: string }) {
   const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
+    const controller = new AbortController()
     let active = true
     let objectUrl: string | null = null
     apiClient
-      .get<Blob>(`/attachments/${attachmentId}/file`, { responseType: 'blob' })
+      .get<Blob>(`/attachments/${attachmentId}/file`, {
+        responseType: 'blob',
+        signal: controller.signal,
+      })
       .then((res) => {
         if (!active) return
         objectUrl = URL.createObjectURL(res.data)
+        setFailed(false)
         setUrl(objectUrl)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active && !controller.signal.aborted) {
+          setFailed(true)
+        }
+      })
 
     return () => {
       active = false
+      controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [attachmentId])
+
+  if (failed) {
+    return (
+      <div className="flex h-20 w-20 items-center justify-center rounded-lg border border-red-200 bg-red-50 px-1 text-center text-[10px] text-red-700">
+        تعذر التحميل
+      </div>
+    )
+  }
 
   if (!url) {
     return <div className="flex h-20 w-20 items-center justify-center rounded-lg bg-slate-100 text-[10px] text-slate-500">تحميل...</div>
@@ -56,6 +75,7 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
   const queryClient = useQueryClient()
   const { factoryKey } = useAuth()
   const [error, setError] = useState<string | null>(null)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['attachments', factoryKey, attachableType, attachableId],
@@ -92,9 +112,15 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiClient.delete(`/attachments/${id}`),
     onSuccess: async () => {
+      setConfirmDeleteId(null)
+      setError(null)
       await queryClient.invalidateQueries({
         queryKey: ['attachments', factoryKey, attachableType, attachableId],
       })
+    },
+    onError: (err) => {
+      setConfirmDeleteId(null)
+      setError(extractApiErrorMessage(err, 'تعذر حذف الصورة'))
     },
   })
 
@@ -110,7 +136,6 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
           <input
             type="file"
             accept="image/*"
-            capture="environment"
             className="hidden"
             disabled={uploadMutation.isPending}
             onChange={(e) => {
@@ -129,14 +154,36 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
           {items.map((item) => (
             <div key={item.id} className="relative">
               <AuthenticatedThumbnail attachmentId={item.id} alt={item.caption ?? item.original_name ?? 'مرفق'} />
-              <button
-                type="button"
-                aria-label="حذف الصورة"
-                onClick={() => deleteMutation.mutate(item.id)}
-                className="absolute -top-1.5 -left-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-red-700 shadow-xs hover:bg-red-50"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
+              {confirmDeleteId === item.id ? (
+                <div className="absolute inset-x-0 bottom-0 flex gap-0.5 rounded-b-lg bg-black/75 p-1">
+                  <button
+                    type="button"
+                    disabled={deleteMutation.isPending}
+                    onClick={() => deleteMutation.mutate(item.id)}
+                    className="flex-1 rounded bg-red-600 py-0.5 text-[9px] font-bold text-white disabled:opacity-60"
+                  >
+                    حذف
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteMutation.isPending}
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="flex-1 rounded bg-slate-200 py-0.5 text-[9px] font-bold text-slate-800"
+                  >
+                    لا
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="حذف الصورة"
+                  disabled={deleteMutation.isPending}
+                  onClick={() => setConfirmDeleteId(item.id)}
+                  className="absolute -top-1.5 -left-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-red-700 shadow-xs hover:bg-red-50 disabled:opacity-60"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
             </div>
           ))}
         </div>

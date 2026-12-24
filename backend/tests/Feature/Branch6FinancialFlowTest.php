@@ -166,22 +166,30 @@ final class Branch6FinancialFlowTest extends TestCase
             'amount' => '700.00',
         ])->assertStatus(201);
 
-        // Analytics summary for Dec 2026
-        // gross_sales=6000, sales_returns=3000 => net_sales=3000
-        // gross_purchases=5000, purchase_returns=1000 => net_purchases=4000
-        // cogs=4000, expenses=700 => gross_profit=-1000.00, net_profit=-1700.00
+        // Analytics summary for Dec 2026 (exact IFRS/GAAP accounting with COGS reversal & discounts)
+        // gross_sales=6000, sales_returns=3000, sales_discounts=450 => net_sales=2550.00
+        // gross_purchases=5000, purchase_returns=1000 => net_purchases=4000.00
+        // sales_cogs=4000, good_return_cogs=1000 => net_cogs=3000.00
+        // gross_profit = 2550 - 3000 = -450.00
+        // expenses=700 => net_profit = -450 - 700 = -1150.00
         // receivables=8050.00, payables=4000.00, low_stock_items has pajama (3 <= 5)
         $this->withFactory1()->getJson('/api/v1/analytics/summary?from=2026-12-01&to=2026-12-31')
             ->assertOk()
-            ->assertJsonPath('data.net_sales', '3000.00')
+            ->assertJsonPath('data.net_sales', '2550.00')
+            ->assertJsonPath('data.sales_discounts', '450.00')
             ->assertJsonPath('data.net_purchases', '4000.00')
             ->assertJsonPath('data.expenses', '700.00')
-            ->assertJsonPath('data.cogs', '4000.00')
-            ->assertJsonPath('data.gross_profit', '-1000.00')
-            ->assertJsonPath('data.net_profit', '-1700.00')
+            ->assertJsonPath('data.cogs', '3000.00')
+            ->assertJsonPath('data.good_return_cogs', '1000.00')
+            ->assertJsonPath('data.gross_profit', '-450.00')
+            ->assertJsonPath('data.net_profit', '-1150.00')
             ->assertJsonPath('data.receivables', '8050.00')
             ->assertJsonPath('data.payables', '4000.00')
-            ->assertJsonCount(1, 'data.low_stock_items');
+            ->assertJsonCount(1, 'data.low_stock_items')
+            ->assertJsonPath('data.top_debtors.0.name', 'الحاج السيد')
+            ->assertJsonPath('data.top_debtors.0.current_balance', '8050.00')
+            ->assertJsonPath('data.top_creditors.0.name', 'مورد قماش')
+            ->assertJsonPath('data.top_creditors.0.current_balance', '4000.00');
 
         // Ledger statement endpoint (newest-first, running balance matches chronological total)
         $ledgerResponse = $this->withFactory1()->getJson("/api/v1/parties/{$trader['id']}/ledger?from=2026-12-10&to=2026-12-31")

@@ -3,6 +3,8 @@ import type { PartyItem } from '../../parties/types'
 import { getPartyBalanceDisplay } from '../../parties/utils/balanceDisplay'
 import type { FactorySettings } from '../../settings/types'
 import {
+  LEDGER_LINES_SEPARATOR,
+  formatLedgerDescription,
   formatLedgerEntryLine,
   formatLedgerPaymentHint,
   type LedgerResponse,
@@ -38,7 +40,7 @@ const CONTENT_WIDTH = CANVAS_WIDTH - PADDING_X * 2
 
 const FIRST_HEADER_H = 104
 const CONTINUATION_HEADER_H = 54
-const SUMMARY_H = 108
+const SUMMARY_H = 142
 const TABLE_HEADER_H = 44
 const EMPTY_ROW_H = 74
 const FOOTER_H = 48
@@ -183,15 +185,17 @@ export async function renderLedgerStatementImages(options: RenderOptions): Promi
 
   const measuredRows: MeasuredRow[] = ledger.entries.map((row) => {
     const paymentHint = formatLedgerPaymentHint(row.payment_meta)
+    const cleanDesc = formatLedgerDescription(row.description, row.reference_number)
     const refPart = row.reference_number ? ` #${row.reference_number}` : ''
     const hintPart = paymentHint ? ` (${paymentHint})` : ''
-    const titleText = `${row.description}${refPart}${hintPart}`
+    const titleText = `${cleanDesc}${refPart}${hintPart}`
 
     mCtx.font = `700 18px ${FONT_FAMILY}`
     const titleLines = wrapText(mCtx, titleText, COL_DESC - 28)
 
     mCtx.font = `500 16px ${FONT_FAMILY}`
-    const itemsText = row.lines.length > 0 ? row.lines.map(formatLedgerEntryLine).join('  •  ') : ''
+    const itemsText =
+      row.lines.length > 0 ? row.lines.map(formatLedgerEntryLine).join(LEDGER_LINES_SEPARATOR) : ''
     const itemLines = itemsText ? wrapText(mCtx, itemsText, COL_DESC - 28) : []
 
     const combinedDetailLines = [...titleLines.slice(1), ...itemLines]
@@ -296,7 +300,7 @@ export async function renderLedgerStatementImages(options: RenderOptions): Promi
 
       y += GAP_AFTER_HEADER + 4
 
-      // Summary strip
+      // Two-row clean summary box (zero overlap, zero علينا/ليه confusion)
       drawRoundedRect(ctx, leftX, y, CONTENT_WIDTH, SUMMARY_H, 10)
       ctx.fillStyle = '#F8FAFC'
       ctx.fill()
@@ -304,72 +308,72 @@ export async function renderLedgerStatementImages(options: RenderOptions): Promi
       ctx.lineWidth = 1.5
       ctx.stroke()
 
-      const balBoxW = 240
-      drawRoundedRect(ctx, leftX + 8, y + 8, balBoxW - 8, SUMMARY_H - 16, 8)
-      ctx.fillStyle = '#EFF6FF'
-      ctx.fill()
-      ctx.strokeStyle = '#1E3A5F'
-      ctx.lineWidth = 1.5
+      const partyRowH = 48
+      ctx.fillStyle = '#FFFFFF'
+      ctx.fillRect(leftX + 1, y + 1, CONTENT_WIDTH - 2, partyRowH)
+      ctx.strokeStyle = '#CBD5E1'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(leftX, y + partyRowH)
+      ctx.lineTo(rightX, y + partyRowH)
       ctx.stroke()
 
-      ctx.textAlign = 'center'
-      ctx.fillStyle = '#1E3A5F'
-      ctx.font = `700 15px ${FONT_FAMILY}`
-      ctx.fillText('إجمالي الحساب', leftX + balBoxW / 2 + 4, y + 16)
-
-      ctx.font = `700 24px ${FONT_FAMILY}`
-      ctx.direction = 'ltr'
-      ctx.fillText(balance.formattedAbs, leftX + balBoxW / 2 + 4, y + 42)
-      ctx.direction = 'rtl'
-
-      ctx.fillStyle = '#1E3A5F'
-      ctx.font = `600 14px ${FONT_FAMILY}`
-      ctx.fillText(balance.caption, leftX + balBoxW / 2 + 4, y + 74)
-
-      const statW = 190
-      const stats = [
-        { label: 'إجمالي التنزيلات', value: formatMoney(ledger.total_deductions), color: '#065F46' },
-        { label: 'إجمالي الإضافات', value: formatMoney(ledger.total_additions), color: '#0F172A' },
-        { label: 'بداية الفترة', value: formatMoney(ledger.opening_balance), color: '#334155' },
-      ]
-
-      let cursorX = leftX + balBoxW
-      for (const stat of stats) {
-        ctx.strokeStyle = '#CBD5E1'
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.moveTo(cursorX + statW, y + 14)
-        ctx.lineTo(cursorX + statW, y + SUMMARY_H - 14)
-        ctx.stroke()
-
-        ctx.textAlign = 'center'
-        ctx.fillStyle = '#64748B'
-        ctx.font = `600 15px ${FONT_FAMILY}`
-        ctx.fillText(stat.label, cursorX + statW / 2, y + 22)
-
-        ctx.fillStyle = stat.color
-        ctx.font = `700 21px ${FONT_FAMILY}`
-        ctx.direction = 'ltr'
-        ctx.fillText(stat.value, cursorX + statW / 2, y + 54)
-        ctx.direction = 'rtl'
-
-        cursorX += statW
-      }
-
       ctx.textAlign = 'right'
-      ctx.fillStyle = '#64748B'
-      ctx.font = `600 15px ${FONT_FAMILY}`
-      ctx.fillText(`اسم ${partyRole}`, rightX - 18, y + 16)
-
       ctx.fillStyle = '#0F172A'
-      ctx.font = `700 22px ${FONT_FAMILY}`
-      ctx.fillText(party.name, rightX - 18, y + 40)
+      ctx.font = `700 21px ${FONT_FAMILY}`
+      ctx.fillText(`اسم ${partyRole}: ${party.name}`, rightX - 18, y + 12)
 
       if (phone) {
+        ctx.textAlign = 'left'
+        ctx.direction = 'ltr'
         ctx.fillStyle = '#475569'
-        ctx.font = `500 16px ${FONT_FAMILY}`
-        ctx.fillText(phone, rightX - 18, y + 73)
+        ctx.font = `600 17px ${FONT_FAMILY}`
+        ctx.fillText(phone, leftX + 18, y + 14)
+        ctx.direction = 'rtl'
       }
+
+      const boxY = y + partyRowH
+      const boxH = SUMMARY_H - partyRowH
+      const boxW = CONTENT_WIDTH / 4
+      const summaryCells = [
+        { label: 'إجمالي الحساب', value: `${balance.formattedAbs}`, sub: balance.formalCaption, color: '#0F172A', bg: '#EFF6FF' },
+        { label: 'إجمالي المدفوعات والتنزيلات', value: formatMoney(ledger.total_deductions), sub: '', color: '#065F46', bg: '' },
+        { label: 'إجمالي الإضافات', value: formatMoney(ledger.total_additions), sub: '', color: '#0F172A', bg: '' },
+        { label: 'رصيد بداية الفترة', value: formatMoney(ledger.opening_balance), sub: '', color: '#334155', bg: '' },
+      ]
+
+      summaryCells.forEach((cell, idx) => {
+        const cx = leftX + idx * boxW
+        if (cell.bg) {
+          ctx.fillStyle = cell.bg
+          ctx.fillRect(cx + 1, boxY + 1, boxW - 2, boxH - 2)
+        }
+        if (idx > 0) {
+          ctx.strokeStyle = '#CBD5E1'
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.moveTo(cx, boxY)
+          ctx.lineTo(cx, y + SUMMARY_H)
+          ctx.stroke()
+        }
+
+        ctx.textAlign = 'center'
+        ctx.fillStyle = idx === 0 ? '#1E3A5F' : '#475569'
+        ctx.font = `${idx === 0 ? '700' : '600'} 15px ${FONT_FAMILY}`
+        ctx.fillText(cell.label, cx + boxW / 2, boxY + 14)
+
+        ctx.fillStyle = cell.color
+        ctx.font = `700 ${idx === 0 ? '24' : '21'}px ${FONT_FAMILY}`
+        ctx.direction = 'ltr'
+        ctx.fillText(cell.value, cx + boxW / 2, boxY + 42)
+        ctx.direction = 'rtl'
+
+        if (cell.sub) {
+          ctx.fillStyle = '#475569'
+          ctx.font = `600 13px ${FONT_FAMILY}`
+          ctx.fillText(cell.sub, cx + boxW / 2, boxY + 70)
+        }
+      })
 
       y += SUMMARY_H + GAP_AFTER_SUMMARY
     } else {

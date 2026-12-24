@@ -10,6 +10,7 @@ import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SelectField } from '../../../shared/components/SelectField'
 import { mulDecimal } from '../../../shared/utils/decimalCalc'
+import { formatQtyForUnit } from '../../../shared/utils/dozenDisplay'
 import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { isNonNegativeQty, isPositiveQty } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
@@ -38,6 +39,8 @@ export function ProductionBatchesSection() {
 
   const [finishedItemId, setFinishedItemId] = useState('')
   const [producedQty, setProducedQty] = useState('')
+  const [batchDozens, setBatchDozens] = useState('')
+  const [batchLoosePieces, setBatchLoosePieces] = useState('')
   const [wasteKg, setWasteKg] = useState('')
   const [batchDate, setBatchDate] = useState(todayIso())
   const [notes, setNotes] = useState('')
@@ -63,6 +66,7 @@ export function ProductionBatchesSection() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['production-batches', factoryKey] }),
       queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
+      queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
     ])
 
   const createMutation = useMutation({
@@ -140,6 +144,8 @@ export function ProductionBatchesSection() {
           onClick={() => {
             setFinishedItemId('')
             setProducedQty('')
+            setBatchDozens('')
+            setBatchLoosePieces('')
             setWasteKg('')
             setNotes('')
             setBatchDate(todayIso())
@@ -174,8 +180,14 @@ export function ProductionBatchesSection() {
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-bold text-slate-900">
-                      {b.finished_item_name} — <span className="num-ltr">{formatQty(b.produced_quantity)}</span>{' '}
-                      {ITEM_SHORT_UNIT_LABELS[b.finished_item_unit]}
+                      {b.finished_item_name} —{' '}
+                      {formatQtyForUnit(
+                        b.produced_quantity,
+                        b.finished_item_unit,
+                        ITEM_SHORT_UNIT_LABELS[b.finished_item_unit],
+                        12,
+                        true,
+                      )}
                     </p>
                     <p className="text-xs text-slate-500">
                       <span className="num-ltr">{b.batch_code}</span> •{' '}
@@ -242,7 +254,7 @@ export function ProductionBatchesSection() {
       {modalOpen ? (
         <ModalDialog
           title="تسجيل تقفيل شيفت"
-          description="اختر الموديل والكمية المنتجة؛ يُحسب التغليف الافتراضي تلقائياً (×12 للدستة) وتُخصم الخامات."
+          description="كل المنتجات التامة تُخزن بالقطعة — ويمكنك الإدخال بالقطعة مباشرة أو بالدستة والقطعة وتُخصم الخامات تلقائياً."
           maxWidthClass="max-w-2xl"
           onClose={() => setModalOpen(false)}
         >
@@ -268,12 +280,16 @@ export function ProductionBatchesSection() {
               <TextInputField id="batch_date" label="تاريخ الشيفت" type="date" dir="ltr" value={batchDate} onChange={setBatchDate} />
               <TextInputField
                 id="batch_qty"
-                label="الكمية المنتجة"
+                label="الكمية المنتجة (قطعة)"
                 inputMode="decimal"
                 dir="auto"
                 value={producedQty}
-                onChange={setProducedQty}
-                placeholder="مثال: 7.5"
+                onChange={(val) => {
+                  setProducedQty(val)
+                  setBatchDozens('')
+                  setBatchLoosePieces('')
+                }}
+                placeholder="مثال: 120"
               />
               <TextInputField
                 id="batch_waste"
@@ -285,6 +301,54 @@ export function ProductionBatchesSection() {
                 placeholder="0"
               />
             </div>
+
+            {finishedItems.find((i) => String(i.id) === finishedItemId)?.unit === 'piece' ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <span className="font-semibold text-slate-700">حاسبة سريعة بالدستة:</span>
+                <label className="inline-flex items-center gap-1" htmlFor="batch_doz_calc">
+                  <span>دستة</span>
+                  <input
+                    id="batch_doz_calc"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    placeholder="0"
+                    value={batchDozens}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, '')
+                      setBatchDozens(d)
+                      const total = (d ? Number(d) : 0) * 12 + (batchLoosePieces ? Number(batchLoosePieces) : 0)
+                      setProducedQty(total > 0 ? String(total) : '')
+                    }}
+                    className="num-ltr h-8 w-14 rounded border border-slate-300 bg-white px-2 text-center font-semibold"
+                  />
+                </label>
+                <span>+</span>
+                <label className="inline-flex items-center gap-1" htmlFor="batch_pcs_calc">
+                  <span>قطعة</span>
+                  <input
+                    id="batch_pcs_calc"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    placeholder="0"
+                    value={batchLoosePieces}
+                    onChange={(e) => {
+                      const p = e.target.value.replace(/\D/g, '')
+                      setBatchLoosePieces(p)
+                      const total = (batchDozens ? Number(batchDozens) : 0) * 12 + (p ? Number(p) : 0)
+                      setProducedQty(total > 0 ? String(total) : '')
+                    }}
+                    className="num-ltr h-8 w-14 rounded border border-slate-300 bg-white px-2 text-center font-semibold"
+                  />
+                </label>
+                {isPositiveQty(producedQty) ? (
+                  <span className="mr-auto font-semibold text-[#1E3A5F]">
+                    = {formatQtyForUnit(producedQty, 'piece', 'قطعة', 12, true)}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">

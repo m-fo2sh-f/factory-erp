@@ -40,6 +40,11 @@ final class CreateSalesInvoiceAction
             $discount = DecimalMath::money((string) ($data['discount'] ?? '0.00'));
             $paidAmount = DecimalMath::money((string) ($data['paid_amount'] ?? '0.00'));
             $paymentMethod = (string) ($data['payment_method'] ?? 'cash');
+            $chequeAmount = DecimalMath::money((string) ($data['cheque_amount'] ?? '0.00'));
+            $chequeNumber = StringNormalizer::nullableTrim($data['cheque_number'] ?? null);
+            $chequeDueDate = isset($data['cheque_due_date']) && trim((string) $data['cheque_due_date']) !== ''
+                ? trim((string) $data['cheque_due_date'])
+                : null;
             $rawLines = array_values((array) $data['items']);
 
             // Lock ordering step 1: parties
@@ -85,18 +90,67 @@ final class CreateSalesInvoiceAction
                     ]);
                 }
 
-                $qty = DecimalMath::qty((string) $line['quantity']);
-                if (! DecimalMath::isPositive($qty)) {
-                    throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية يجب أن تكون أكبر من صفر']]);
+                $quotedPrice = DecimalMath::money((string) $line['unit_price']);
+                $unitPrice = $quotedPrice;
+                $priceMode = (string) ($line['price_mode'] ?? ($item->unit === 'dozen' ? 'dozen' : 'piece'));
+                $rawTotalPieces = isset($line['total_pieces']) && $line['total_pieces'] !== null
+                    ? (int) $line['total_pieces']
+                    : null;
+
+                if ($item->unit === 'piece' && $priceMode === 'dozen') {
+                    // Item stored in exact whole pieces; quoted & priced per dozen (12 pieces)
+                    $rawQty = isset($line['quantity']) ? DecimalMath::qty((string) $line['quantity']) : null;
+                    if ($rawTotalPieces !== null && $rawTotalPieces > 0) {
+                        $qty = DecimalMath::qty((string) $rawTotalPieces);
+                        if ($rawQty !== null && DecimalMath::isPositive($rawQty) && ! DecimalMath::eq($rawQty, $qty)) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.quantity" => ['تعارض بين الكمية وعدد القطع — يرجى إرسال قيمة متطابقة'],
+                            ]);
+                        }
+                    } else {
+                        $qty = $rawQty ?? DecimalMath::qty('0');
+                    }
+                    if (! DecimalMath::isPositive($qty)) {
+                        throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية يجب أن تكون أكبر من صفر']]);
+                    }
+                    if (! DecimalMath::isWholeNumber($qty)) {
+                        throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية للأصناف بالقطعة يجب أن تكون عدداً صحيحاً بدون كسور']]);
+                    }
+                    $lineSubtotal = DecimalMath::divMoney(
+                        DecimalMath::mul($qty, $quotedPrice, DecimalMath::COST_SCALE),
+                        '12',
+                    );
+                    $unitPrice = DecimalMath::divMoney($quotedPrice, '12');
+                } elseif ($rawTotalPieces !== null && $rawTotalPieces > 0 && $item->unit === 'dozen') {
+                    $perUnit = max(1, (int) $item->pieces_per_unit);
+                    $qty = DecimalMath::divQty((string) $rawTotalPieces, (string) $perUnit);
+                    $lineSubtotal = DecimalMath::divMoney(
+                        DecimalMath::mul((string) $rawTotalPieces, $quotedPrice, DecimalMath::COST_SCALE),
+                        (string) $perUnit,
+                    );
+                } else {
+                    $qty = DecimalMath::qty((string) $line['quantity']);
+                    if (! DecimalMath::isPositive($qty)) {
+                        throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية يجب أن تكون أكبر من صفر']]);
+                    }
+                    if ($item->unit === 'piece' && ! DecimalMath::isWholeNumber($qty)) {
+                        throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية للأصناف بالقطعة يجب أن تكون عدداً صحيحاً بدون كسور']]);
+                    }
+                    $lineSubtotal = DecimalMath::mulMoney($qty, $unitPrice);
                 }
 
-                $unitPrice = DecimalMath::money((string) $line['unit_price']);
-                $lineSubtotal = DecimalMath::mulMoney($qty, $unitPrice);
+                if (DecimalMath::exceedsMaxMoney($lineSubtotal)) {
+                    throw ValidationException::withMessages([
+                        "items.{$idx}.unit_price" => ['إجمالي السطر يتجاوز الحد الأقصى المسموح به'],
+                    ]);
+                }
 
                 $preparedLines[] = [
                     'item_id' => $item->id,
                     'stock_bucket' => (string) ($line['stock_bucket'] ?? 'normal'),
                     'quantity' => $qty,
+                    'price_mode' => $priceMode,
+                    'quoted_price' => $quotedPrice,
                     'unit_price' => $unitPrice,
                     'subtotal' => $lineSubtotal,
                 ];
@@ -104,6 +158,9 @@ final class CreateSalesInvoiceAction
             }
 
             $invoiceSubtotal = DecimalMath::sumMoney($lineSubtotals);
+            if (DecimalMath::exceedsMaxMoney($invoiceSubtotal)) {
+                throw ValidationException::withMessages(['items' => ['إجمالي الفاتورة يتجاوز الحد الأقصى المسموح به']]);
+            }
             if (DecimalMath::gt($discount, $invoiceSubtotal)) {
                 throw ValidationException::withMessages(['discount' => ['الخصم لا يمكن أن يتجاوز إجمالي الفاتورة']]);
             }
@@ -115,6 +172,19 @@ final class CreateSalesInvoiceAction
                 throw ValidationException::withMessages([
                     'paid_amount' => ['المبلغ المدفوع لا يمكن أن يزيد عن صافي الفاتورة — سجل الزيادة كدفعة مستقلة'],
                 ]);
+            }
+            if (DecimalMath::isPositive($chequeAmount)) {
+                if ($chequeDueDate === null) {
+                    throw ValidationException::withMessages([
+                        'cheque_due_date' => ['يرجى تحديد تاريخ استحقاق الشيك الآجل'],
+                    ]);
+                }
+                $paidPlusCheque = DecimalMath::addMoney($paidAmount, $chequeAmount);
+                if (DecimalMath::gt($paidPlusCheque, $totalAmount)) {
+                    throw ValidationException::withMessages([
+                        'cheque_amount' => ['مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة'],
+                    ]);
+                }
             }
 
             $invoiceNumber = $this->sequences->next('sales_invoice', '', 6, '');
@@ -197,6 +267,21 @@ final class CreateSalesInvoiceAction
                     createdBy: $userId,
                     referenceType: 'sales_invoice',
                     referenceId: $invoice->id,
+                );
+            }
+
+            if (DecimalMath::isPositive($chequeAmount) && $chequeDueDate !== null) {
+                $this->paymentRecorder->recordPendingCheque(
+                    partyId: $party->id,
+                    direction: 'in',
+                    amount: $chequeAmount,
+                    paymentDate: $invoiceDate,
+                    dueDate: $chequeDueDate,
+                    createdBy: $userId,
+                    chequeNumber: $chequeNumber,
+                    referenceType: 'sales_invoice',
+                    referenceId: $invoice->id,
+                    notes: "شيك آجل مع فاتورة بيع {$invoiceNumber}",
                 );
             }
 

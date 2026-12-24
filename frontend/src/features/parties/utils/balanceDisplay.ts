@@ -5,6 +5,7 @@ import type { PartyType } from '../types'
 export interface BalanceDisplay {
   formattedAbs: string
   caption: string
+  formalCaption: string
   badgeClass: string
 }
 
@@ -13,6 +14,7 @@ export function getPartyBalanceDisplay(type: PartyType, rawBalance: string): Bal
     return {
       formattedAbs: '0.00',
       caption: 'حساب خالص',
+      formalCaption: 'حساب خالص',
       badgeClass: 'text-slate-500',
     }
   }
@@ -23,11 +25,31 @@ export function getPartyBalanceDisplay(type: PartyType, rawBalance: string): Bal
 
   if (type === 'trader') {
     return isNegative
-      ? { formattedAbs, caption: 'له رصيد عندنا', badgeClass: 'text-emerald-800' }
-      : { formattedAbs, caption: 'لنا عنده', badgeClass: 'text-slate-700' }
+      ? {
+          formattedAbs,
+          caption: 'له رصيد عندنا',
+          formalCaption: 'رصيد دائن للتاجر',
+          badgeClass: 'text-emerald-800',
+        }
+      : {
+          formattedAbs,
+          caption: 'لنا عنده',
+          formalCaption: 'المستحق للمصنع',
+          badgeClass: 'text-slate-700',
+        }
   }
 
   return isNegative
-    ? { formattedAbs, caption: 'لنا رصيد عنده', badgeClass: 'text-emerald-800' }
-    : { formattedAbs, caption: 'علينا ليه', badgeClass: 'text-amber-800' }
+    ? {
+        formattedAbs,
+        caption: 'لنا رصيد عنده',
+        formalCaption: 'رصيد دائن للمصنع',
+        badgeClass: 'text-emerald-800',
+      }
+    : {
+        formattedAbs,
+        caption: 'علينا ليه',
+        formalCaption: 'المستحق للمورد',
+        badgeClass: 'text-amber-800',
+      }
 }

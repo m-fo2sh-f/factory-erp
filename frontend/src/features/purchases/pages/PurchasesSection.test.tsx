@@ -213,16 +213,18 @@ describe('PurchasesSection', () => {
     expect((await screen.findAllByText('شركة إيمان وشيرين')).length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'فاتورة شراء جديدة' }))
-    await screen.findByRole('option', { name: 'شركة إيمان وشيرين' })
     await screen.findByRole('option', { name: /كيس وسط/ })
 
     // Selecting supply hides tare_weight completely
     fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '7' } })
     expect(screen.queryByLabelText('وزن الغلاف 1')).not.toBeInTheDocument()
 
-    // Select fabric first, then supplier -> still fetches last price
+    // Select fabric first, then supplier via debounced search combobox -> fetches last price
     fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '5' } })
-    fireEvent.change(screen.getByLabelText('المورد'), { target: { value: '1' } })
+    const supplierInput = screen.getByLabelText('المورد')
+    fireEvent.focus(supplierInput)
+    const supplierOption = await screen.findByRole('button', { name: /شركة إيمان وشيرين/ })
+    fireEvent.mouseDown(supplierOption)
 
     await waitFor(() => {
       expect(screen.getByLabelText('سعر السطر 1')).toHaveValue('122.00')
@@ -319,8 +321,10 @@ describe('PurchasesSection', () => {
     expect((await screen.findAllByText('PINV-000001')).length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'فاتورة شراء جديدة' }))
-    await screen.findByRole('option', { name: 'شركة إيمان وشيرين' })
-    fireEvent.change(screen.getByLabelText('المورد'), { target: { value: '1' } })
+    const supplierInput2 = screen.getByLabelText('المورد')
+    fireEvent.focus(supplierInput2)
+    const supplierOption2 = await screen.findByRole('button', { name: /شركة إيمان وشيرين/ })
+    fireEvent.mouseDown(supplierOption2)
     fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '5' } })
     fireEvent.change(screen.getByLabelText('الوزن القائم 1'), { target: { value: '10' } })
     fireEvent.change(screen.getByLabelText('وزن الغلاف 1'), { target: { value: '10' } })

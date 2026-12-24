@@ -27,7 +27,7 @@ final class StorePaymentRequest extends FormRequest
             'cheque_number' => ['nullable', 'string', 'max:80'],
             'due_date' => ['nullable', 'date_format:Y-m-d'],
             'payment_date' => ['required', 'date_format:Y-m-d'],
-            'notes' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:200'],
         ];
     }
 

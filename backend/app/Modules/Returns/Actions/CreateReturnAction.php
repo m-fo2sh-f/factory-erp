@@ -11,8 +11,11 @@ use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
+use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Returns\Models\ReturnItem;
+use App\Modules\Sales\Models\SalesInvoice;
+use App\Modules\Sales\Models\SalesInvoiceItem;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -50,6 +53,29 @@ final class CreateReturnAction
                 ]);
             }
 
+            $originalInvoiceId = isset($data['original_invoice_id']) ? (int) $data['original_invoice_id'] : null;
+            $originalSalesItemsByItemId = [];
+            if ($originalInvoiceId !== null) {
+                if ($type === 'sales_return') {
+                    $orig = SalesInvoice::query()->with('items')->where('id', $originalInvoiceId)->first();
+                    if ($orig === null || (int) $orig->party_id !== $party->id || $orig->status !== 'posted') {
+                        throw ValidationException::withMessages([
+                            'original_invoice_id' => ['فاتورة البيع الأصلية غير موجودة أو ملغاة أو لا تخص هذا التاجر'],
+                        ]);
+                    }
+                    foreach ($orig->items as $origLine) {
+                        $originalSalesItemsByItemId[(int) $origLine->item_id] = $origLine;
+                    }
+                } else {
+                    $orig = PurchaseInvoice::query()->where('id', $originalInvoiceId)->first();
+                    if ($orig === null || (int) $orig->party_id !== $party->id || $orig->status !== 'posted') {
+                        throw ValidationException::withMessages([
+                            'original_invoice_id' => ['فاتورة الشراء الأصلية غير موجودة أو ملغاة أو لا تخص هذا المورد'],
+                        ]);
+                    }
+                }
+            }
+
             $itemIds = array_values(array_unique(array_map(static fn (array $l): int => (int) $l['item_id'], $rawItems)));
             sort($itemIds);
             $lockedItems = Item::query()->whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -62,19 +88,51 @@ final class CreateReturnAction
                 if ($item === null) {
                     throw ValidationException::withMessages(["items.{$idx}.item_id" => ['الصنف المحدد غير موجود']]);
                 }
+                if (! $item->is_active) {
+                    throw ValidationException::withMessages(["items.{$idx}.item_id" => ["الصنف ({$item->name}) موقوف حالياً"]]);
+                }
+                if ($type === 'sales_return' && $item->type !== 'finished') {
+                    throw ValidationException::withMessages(["items.{$idx}.item_id" => ['مرتجع المبيعات مخصص للمنتجات التامة فقط']]);
+                }
+                if ($type === 'purchase_return' && ! in_array($item->type, ['fabric', 'supply'], true)) {
+                    throw ValidationException::withMessages(["items.{$idx}.item_id" => ['مرتجع المشتريات مخصص للخامات والمستلزمات فقط']]);
+                }
                 $qty = DecimalMath::qty((string) $line['quantity']);
                 if (! DecimalMath::isPositive($qty)) {
                     throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية يجب أن تكون أكبر من صفر']]);
                 }
+                if ($item->unit === 'piece' && ! DecimalMath::isWholeNumber($qty)) {
+                    throw ValidationException::withMessages(["items.{$idx}.quantity" => ['الكمية للأصناف بالقطعة يجب أن تكون عدداً صحيحاً بدون كسور']]);
+                }
                 $unitPrice = DecimalMath::money((string) $line['unit_price']);
                 $lineSub = DecimalMath::mulMoney($qty, $unitPrice);
+                if (DecimalMath::exceedsMaxMoney($lineSub)) {
+                    throw ValidationException::withMessages(["items.{$idx}.unit_price" => ['إجمالي السطر يتجاوز الحد الأقصى المسموح به']]);
+                }
+
+                $condition = $type === 'purchase_return' ? 'good' : (string) ($line['condition'] ?? 'good');
+
+                $unitCost = '0.0000';
+                $cogsAmount = '0.00';
+                if ($type === 'sales_return') {
+                    /** @var SalesInvoiceItem|null $origLine */
+                    $origLine = $originalSalesItemsByItemId[$item->id] ?? null;
+                    if ($origLine !== null && DecimalMath::isPositive((string) $origLine->quantity)) {
+                        $unitCost = DecimalMath::costPerUnit((string) $origLine->cogs_amount, (string) $origLine->quantity);
+                    } else {
+                        $unitCost = DecimalMath::cost((string) $item->default_cost_price);
+                    }
+                    $cogsAmount = DecimalMath::mulMoney($qty, $unitCost);
+                }
 
                 $prepared[] = [
                     'item' => $item,
                     'quantity' => $qty,
                     'unit_price' => $unitPrice,
                     'subtotal' => $lineSub,
-                    'condition' => (string) ($line['condition'] ?? 'good'),
+                    'unit_cost' => $unitCost,
+                    'cogs_amount' => $cogsAmount,
+                    'condition' => $condition,
                 ];
                 $subtotals[] = $lineSub;
             }
@@ -82,6 +140,9 @@ final class CreateReturnAction
             $totalAmount = DecimalMath::sumMoney($subtotals);
             if (! DecimalMath::isPositive($totalAmount)) {
                 throw ValidationException::withMessages(['items' => ['إجمالي المرتجع يجب أن يكون أكبر من صفر']]);
+            }
+            if (DecimalMath::exceedsMaxMoney($totalAmount)) {
+                throw ValidationException::withMessages(['items' => ['إجمالي المرتجع يتجاوز الحد الأقصى المسموح به']]);
             }
             if (DecimalMath::gt($refundedAmount, $totalAmount)) {
                 throw ValidationException::withMessages(['refunded_amount' => ['المبلغ المردود كاش لا يمكن أن يزيد عن إجمالي المرتجع']]);
@@ -95,7 +156,7 @@ final class CreateReturnAction
                 'return_number' => $returnNumber,
                 'type' => $type,
                 'party_id' => $party->id,
-                'original_invoice_id' => isset($data['original_invoice_id']) ? (int) $data['original_invoice_id'] : null,
+                'original_invoice_id' => $originalInvoiceId,
                 'return_date' => $returnDate,
                 'total_amount' => $totalAmount,
                 'refunded_amount' => $refundedAmount,
@@ -113,11 +174,13 @@ final class CreateReturnAction
                     'quantity' => $line['quantity'],
                     'unit_price' => $line['unit_price'],
                     'subtotal' => $line['subtotal'],
+                    'unit_cost' => $line['unit_cost'],
+                    'cogs_amount' => $line['cogs_amount'],
                     'condition' => $line['condition'],
                 ]);
 
                 if ($type === 'sales_return') {
-                    $cost = DecimalMath::cost((string) $item->default_cost_price);
+                    $cost = $line['unit_cost'];
                     if ($line['condition'] === 'good') {
                         $lot = $this->stockReceiver->receiveLot(
                             itemId: $item->id,

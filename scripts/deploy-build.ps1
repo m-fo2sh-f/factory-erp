@@ -1,18 +1,33 @@
+param(
+    [string]$RepoRoot  = (Split-Path -Parent $PSScriptRoot),
+    [string]$TargetDir = "C:\tantawi\frontend-dist"
+)
+
 $ErrorActionPreference = "Stop"
-$Root = "C:\Users\Mohamed\Desktop\tantawi"
-$FrontendDir = Join-Path $Root "frontend"
-$BackendAppDir = Join-Path $Root "backend\public\app"
+$FrontendDir = Join-Path $RepoRoot "frontend"
+$DistDir     = Join-Path $FrontendDir "dist"
 
-Write-Host "Building React frontend..."
+Write-Host "Building React frontend in $FrontendDir ..."
 Push-Location $FrontendDir
-npm run build
-Pop-Location
-
-if (Test-Path $BackendAppDir) {
-  Remove-Item -Path $BackendAppDir -Recurse -Force
+try {
+    & npm run build
+    if ($LASTEXITCODE -ne 0) {
+        throw "Frontend build failed (exit code $LASTEXITCODE). Live directory was NOT modified."
+    }
+} finally {
+    Pop-Location
 }
-New-Item -ItemType Directory -Force -Path $BackendAppDir | Out-Null
-Copy-Item -Path (Join-Path $FrontendDir "dist\*") -Destination $BackendAppDir -Recurse -Force
 
-Write-Host "Deployed React build to $BackendAppDir"
-Write-Host "Make sure Vite base path matches '/app/' or serve backend/public/app directly via Apache/Nginx."
+if (-not (Test-Path (Join-Path $DistDir "index.html"))) {
+    throw "Build output missing index.html at $DistDir"
+}
+
+$StagingDir = "$TargetDir.__staging"
+if (Test-Path $StagingDir) { Remove-Item -Path $StagingDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $StagingDir | Out-Null
+Copy-Item -Path (Join-Path $DistDir "*") -Destination $StagingDir -Recurse -Force
+
+if (Test-Path $TargetDir) { Remove-Item -Path $TargetDir -Recurse -Force }
+Move-Item -Path $StagingDir -Destination $TargetDir
+
+Write-Host "Deployed React build cleanly to $TargetDir" -ForegroundColor Green

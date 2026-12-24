@@ -189,6 +189,91 @@ final class SalesInvoicesTest extends TestCase
         $this->assertSame('3.000', (string) Item::query()->findOrFail($pajama['id'])->damaged_stock);
     }
 
+    public function test_sales_total_pieces_eliminates_repeating_fraction_rounding_error(): void
+    {
+        $trader = $this->withFactory1()->postJson('/api/v1/parties', [
+            'name' => 'تاجر القطع',
+            'type' => 'trader',
+        ])->assertStatus(201)->json('data');
+
+        $pajama = $this->withFactory1()->postJson('/api/v1/items', [
+            'name' => 'عبايات متقفلة',
+            'type' => 'finished',
+            'unit' => 'dozen',
+            'default_cost_price' => '1000.00',
+            'default_sale_price' => '1710.00',
+        ])->assertStatus(201)->json('data');
+
+        $this->withFactory1()->postJson('/api/v1/stock-adjustments', [
+            'item_id' => $pajama['id'],
+            'adjustment_type' => 'opening_stock',
+            'quantity' => '5.000',
+            'unit_cost' => '1000.00',
+            'adjustment_date' => '2026-12-01',
+        ])->assertStatus(201);
+
+        // 1 dozen + 11 pieces = 23 pieces @ 1710.00/dozen => EXACTLY 3277.50 (NOT 1.917 * 1710 = 3278.07)
+        $invoice = $this->withFactory1()->postJson('/api/v1/sales-invoices', [
+            'party_id' => $trader['id'],
+            'invoice_date' => '2026-12-10',
+            'items' => [[
+                'item_id' => $pajama['id'],
+                'quantity' => '1.917',
+                'total_pieces' => 23,
+                'unit_price' => '1710.00',
+            ]],
+        ])->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '3277.50')
+            ->assertJsonPath('data.total_amount', '3277.50')
+            ->assertJsonPath('data.items.0.quantity', '1.917')
+            ->assertJsonPath('data.items.0.subtotal', '3277.50')
+            ->json('data');
+
+        $this->assertSame('3277.50', $invoice['total_amount']);
+
+        // Piece-stored finished item sold by dozen: 23 exact pieces @ 1710/dozen => 3277.50 EXACT & stock = 23.000 pcs
+        $pieceModel = $this->withFactory1()->postJson('/api/v1/items', [
+            'name' => 'عباية بالقطعة',
+            'type' => 'finished',
+            'unit' => 'piece',
+            'default_cost_price' => '80.00',
+            'default_sale_price' => '142.50',
+        ])->assertStatus(201)
+            ->assertJsonPath('data.unit', 'piece')
+            ->assertJsonPath('data.pieces_per_unit', 1)
+            ->json('data');
+
+        $this->withFactory1()->postJson('/api/v1/stock-adjustments', [
+            'item_id' => $pieceModel['id'],
+            'adjustment_type' => 'opening_stock',
+            'quantity' => '50.000',
+            'unit_cost' => '80.00',
+            'adjustment_date' => '2026-12-01',
+        ])->assertStatus(201);
+
+        $pieceSale = $this->withFactory1()->postJson('/api/v1/sales-invoices', [
+            'party_id' => $trader['id'],
+            'invoice_date' => '2026-12-11',
+            'items' => [[
+                'item_id' => $pieceModel['id'],
+                'quantity' => '23',
+                'total_pieces' => 23,
+                'price_mode' => 'dozen',
+                'unit_price' => '1710.00',
+            ]],
+        ])->assertStatus(201)
+            ->assertJsonPath('data.subtotal', '3277.50')
+            ->assertJsonPath('data.items.0.quantity', '23.000')
+            ->assertJsonPath('data.items.0.unit_price', '142.50')
+            ->assertJsonPath('data.items.0.subtotal', '3277.50')
+            ->json('data');
+
+        $this->assertSame('3277.50', $pieceSale['total_amount']);
+        $switcher = $this->app->make(FactoryConnectionSwitcherInterface::class);
+        $switcher->useFactory('factory_1');
+        $this->assertSame('27.000', (string) Item::query()->findOrFail($pieceModel['id'])->current_stock);
+    }
+
     private function withFactory1(): self
     {
         return $this->flushHeaders()->withHeaders([

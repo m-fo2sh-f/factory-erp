@@ -81,6 +81,11 @@ final class PurchaseInvoiceLinePreparer
                     "items.{$idx}.subtotal" => ['إجمالي السطر لا يمكن أن يكون سالباً'],
                 ]);
             }
+            if (DecimalMath::exceedsMaxMoney($lineSubtotal)) {
+                throw ValidationException::withMessages([
+                    "items.{$idx}.unit_price" => ['إجمالي السطر يتجاوز الحد الأقصى المسموح به'],
+                ]);
+            }
 
             $preparedLines[] = [
                 'item_id' => $item->id,

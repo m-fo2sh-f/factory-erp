@@ -20,7 +20,7 @@ final class UpdatePasswordRequest extends FormRequest
     {
         return [
             'current_password' => ['required', 'string', 'max:100'],
-            'password' => ['required', 'string', 'min:6', 'max:100', 'confirmed'],
+            'password' => ['required', 'string', 'min:8', 'max:100', 'confirmed'],
         ];
     }
 
@@ -35,7 +35,7 @@ final class UpdatePasswordRequest extends FormRequest
             'current_password.max' => 'كلمة المرور الحالية طويلة جداً',
             'password.required' => 'يرجى إدخال كلمة المرور الجديدة',
             'password.string' => 'كلمة المرور الجديدة يجب أن تكون نصاً صحيحاً',
-            'password.min' => 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل',
+            'password.min' => 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل',
             'password.max' => 'كلمة المرور الجديدة يجب ألا تتجاوز 100 حرف',
             'password.confirmed' => 'تأكيد كلمة المرور الجديدة غير متطابق',
         ];

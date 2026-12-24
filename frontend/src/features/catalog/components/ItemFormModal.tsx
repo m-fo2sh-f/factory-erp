@@ -3,6 +3,9 @@ import { TextAreaField, TextInputField } from '../../../shared/components/FormFi
 import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { FieldHint, SelectField } from '../../../shared/components/SelectField'
+import { mulDecimal } from '../../../shared/utils/decimalCalc'
+import { formatMoney } from '../../../shared/utils/formatters'
+import { isNonNegativeMoney } from '../../../shared/utils/validation'
 import { useItemForm } from '../hooks/useItemForm'
 import {
   ITEM_SHORT_UNIT_LABELS,
@@ -36,6 +39,11 @@ export function ItemFormModal({
 }: ItemFormModalProps) {
   const vm = useItemForm(defaultType, editingItem, onSaved)
   const unitWord = ITEM_SHORT_UNIT_LABELS[vm.unit]
+  const isFinishedPiece = vm.type === 'finished' && vm.unit === 'piece'
+  const dozenSalePreview =
+    isFinishedPiece && vm.defaultSalePrice.trim() !== '' && isNonNegativeMoney(vm.defaultSalePrice)
+      ? mulDecimal(vm.defaultSalePrice.trim(), '12', 2)
+      : null
 
   return (
     <ModalDialog
@@ -76,19 +84,30 @@ export function ItemFormModal({
           />
 
           <div className="space-y-1.5">
-            <SelectField
-              id="item_unit"
-              label="وحدة القياس"
-              value={vm.unit}
-              disabled={vm.hasStock}
-              onChange={(val) => vm.setUnit(val as ItemUnit)}
-              options={ITEM_UNIT_OPTIONS}
-            />
-            {vm.hasStock ? (
-              <FieldHint>لا يمكن تغيير النوع أو الوحدة لوجود رصيد فعلي للصنف بالمخزن</FieldHint>
-            ) : vm.unit === 'dozen' ? (
-              <FieldHint>يدعم كسور الدستة مثل 7.5 أو 7.25، ويحسب 12 قطعة لكل دستة</FieldHint>
-            ) : null}
+            {isFinishedPiece ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium text-slate-800">وحدة التخزين</span>
+                <div className="flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800">
+                  بالقطعة (مع التحويل التلقائي للدستة في الفواتير والعرض)
+                </div>
+              </div>
+            ) : (
+              <>
+                <SelectField
+                  id="item_unit"
+                  label="وحدة القياس"
+                  value={vm.unit}
+                  disabled={vm.hasStock}
+                  onChange={(val) => vm.setUnit(val as ItemUnit)}
+                  options={ITEM_UNIT_OPTIONS}
+                />
+                {vm.hasStock ? (
+                  <FieldHint>لا يمكن تغيير النوع أو الوحدة لوجود رصيد فعلي للصنف بالمخزن</FieldHint>
+                ) : vm.unit === 'dozen' ? (
+                  <FieldHint>يدعم كسور الدستة مثل 7.5 أو 7.25، ويحسب 12 قطعة لكل دستة</FieldHint>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
 
@@ -120,15 +139,23 @@ export function ItemFormModal({
           />
 
           {vm.type === 'finished' ? (
-            <TextInputField
-              id="item_sale_price"
-              label={`سعر البيع (${unitWord})`}
-              value={vm.defaultSalePrice}
-              onChange={vm.setDefaultSalePrice}
-              dir="auto"
-              inputMode="decimal"
-              placeholder="اختياري"
-            />
+            <div className="space-y-1">
+              <TextInputField
+                id="item_sale_price"
+                label={`سعر البيع (${unitWord})`}
+                value={vm.defaultSalePrice}
+                onChange={vm.setDefaultSalePrice}
+                dir="auto"
+                inputMode="decimal"
+                placeholder="اختياري"
+              />
+              {dozenSalePreview ? (
+                <FieldHint>
+                  يعادل <span className="num-ltr font-semibold">{formatMoney(dozenSalePreview)}</span>{' '}
+                  جنيه / دستة
+                </FieldHint>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

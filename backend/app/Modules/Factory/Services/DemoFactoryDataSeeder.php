@@ -182,29 +182,29 @@ final class DemoFactoryDataSeeder
         $pajamaButton = $this->createItem->execute([
             'name' => 'بيجامة زرار',
             'type' => 'finished',
-            'unit' => 'dozen',
-            'min_stock' => '5.000',
-            'default_cost_price' => '1150.00',
-            'default_sale_price' => '1710.00',
+            'unit' => 'piece',
+            'min_stock' => '60.000',
+            'default_cost_price' => '95.83',
+            'default_sale_price' => '142.50',
         ]);
         $pajamaSummer = $this->createItem->execute([
             'name' => 'بيجامة صيفي قطن',
             'type' => 'finished',
-            'unit' => 'dozen',
-            'min_stock' => '8.000',
-            'default_cost_price' => '850.00',
-            'default_sale_price' => '1350.00',
+            'unit' => 'piece',
+            'min_stock' => '96.000',
+            'default_cost_price' => '70.83',
+            'default_sale_price' => '112.50',
         ]);
         $miltonTrack = $this->createItem->execute([
             'name' => 'ترنج ميلتون مبطن',
             'type' => 'finished',
-            'unit' => 'dozen',
-            'min_stock' => '4.000',
-            'default_cost_price' => '1650.00',
-            'default_sale_price' => '2400.00',
+            'unit' => 'piece',
+            'min_stock' => '48.000',
+            'default_cost_price' => '137.50',
+            'default_sale_price' => '200.00',
         ]);
 
-        // Link packaging defaults (1 bag + 1 poster per piece -> ×12 per dozen)
+        // Link packaging defaults (1 bag + 1 poster per piece)
         $packaging = [
             ['supply_item_id' => $bag->id, 'qty_per_piece' => '1.000'],
             ['supply_item_id' => $poster->id, 'qty_per_piece' => '1.000'],
@@ -217,16 +217,16 @@ final class DemoFactoryDataSeeder
         $this->createAdjustment->execute([
             'item_id' => $pajamaButton->id,
             'adjustment_type' => 'opening_stock',
-            'quantity' => '10.000',
-            'unit_cost' => '1150.00',
+            'quantity' => '120.000',
+            'unit_cost' => '95.83',
             'adjustment_date' => $d(24),
             'notes' => 'رصيد أول المدة بالمخزن الجاهز',
         ], $userId);
         $this->createAdjustment->execute([
             'item_id' => $pajamaSummer->id,
             'adjustment_type' => 'opening_stock',
-            'quantity' => '8.000',
-            'unit_cost' => '850.00',
+            'quantity' => '96.000',
+            'unit_cost' => '70.83',
             'adjustment_date' => $d(24),
             'notes' => 'رصيد أول المدة بالمخزن الجاهز',
         ], $userId);
@@ -343,7 +343,7 @@ final class DemoFactoryDataSeeder
         // 5. Production Batches (تقفيل شيفت)
         $this->createProductionBatch->execute([
             'finished_item_id' => $pajamaButton->id,
-            'produced_quantity' => '25.000',
+            'produced_quantity' => '300.000',
             'waste_kg' => '8.500',
             'batch_date' => $d(16),
             'notes' => 'شيفت صباحي — مقاسات كاملة',
@@ -356,7 +356,7 @@ final class DemoFactoryDataSeeder
 
         $this->createProductionBatch->execute([
             'finished_item_id' => $pajamaSummer->id,
-            'produced_quantity' => '20.000',
+            'produced_quantity' => '240.000',
             'waste_kg' => '5.000',
             'batch_date' => $d(14),
             'notes' => 'تقفيل ألوان صيفي',
@@ -369,7 +369,7 @@ final class DemoFactoryDataSeeder
 
         $this->createProductionBatch->execute([
             'finished_item_id' => $miltonTrack->id,
-            'produced_quantity' => '12.000',
+            'produced_quantity' => '144.000',
             'waste_kg' => '6.200',
             'batch_date' => $d(11),
             'notes' => 'دفعة شتوي أولى',
@@ -408,7 +408,7 @@ final class DemoFactoryDataSeeder
             'notes' => 'جرد الرف الفعلي — استهلاك 4 بكرات بالصالة',
         ], $userId);
 
-        // 7. Sales Invoices (traders with fractional dozens & partial payments)
+        // 7. Sales Invoices (stored in exact whole pieces, priced per piece or per dozen)
         $this->createSale->execute([
             'party_id' => $shaaban->id,
             'invoice_date' => $d(13),
@@ -417,7 +417,7 @@ final class DemoFactoryDataSeeder
             'payment_method' => 'cash',
             'notes' => 'استلام مباشر من المصنع',
             'items' => [
-                ['item_id' => $pajamaButton->id, 'quantity' => '7.500', 'unit_price' => '1710.00'],
+                ['item_id' => $pajamaButton->id, 'quantity' => '90', 'total_pieces' => 90, 'price_mode' => 'dozen', 'unit_price' => '1710.00'],
             ],
         ], $userId);
 
@@ -429,8 +429,8 @@ final class DemoFactoryDataSeeder
             'paid_amount' => '10000.00',
             'payment_method' => 'bank',
             'items' => [
-                ['item_id' => $pajamaButton->id, 'quantity' => '10.000', 'unit_price' => '1710.00'],
-                ['item_id' => $pajamaSummer->id, 'quantity' => '6.000', 'unit_price' => '1350.00'],
+                ['item_id' => $pajamaButton->id, 'quantity' => '120', 'total_pieces' => 120, 'price_mode' => 'dozen', 'unit_price' => '1710.00'],
+                ['item_id' => $pajamaSummer->id, 'quantity' => '72', 'total_pieces' => 72, 'price_mode' => 'dozen', 'unit_price' => '1350.00'],
             ],
         ], $userId);
 
@@ -441,8 +441,8 @@ final class DemoFactoryDataSeeder
             'paid_amount' => '8000.00',
             'payment_method' => 'instapay',
             'items' => [
-                ['item_id' => $miltonTrack->id, 'quantity' => '5.000', 'unit_price' => '2400.00'],
-                ['item_id' => $pajamaSummer->id, 'quantity' => '4.250', 'unit_price' => '1350.00'],
+                ['item_id' => $miltonTrack->id, 'quantity' => '60', 'total_pieces' => 60, 'price_mode' => 'dozen', 'unit_price' => '2400.00'],
+                ['item_id' => $pajamaSummer->id, 'quantity' => '51', 'total_pieces' => 51, 'price_mode' => 'dozen', 'unit_price' => '1350.00'],
             ],
         ], $userId);
 
@@ -454,8 +454,8 @@ final class DemoFactoryDataSeeder
             'payment_method' => 'cash',
             'notes' => 'آجل بالكامل — سداد الأسبوع القادم',
             'items' => [
-                ['item_id' => $pajamaButton->id, 'quantity' => '8.000', 'unit_price' => '1720.00'],
-                ['item_id' => $miltonTrack->id, 'quantity' => '3.500', 'unit_price' => '2420.00'],
+                ['item_id' => $pajamaButton->id, 'quantity' => '96', 'total_pieces' => 96, 'price_mode' => 'dozen', 'unit_price' => '1720.00'],
+                ['item_id' => $miltonTrack->id, 'quantity' => '42', 'total_pieces' => 42, 'price_mode' => 'dozen', 'unit_price' => '2420.00'],
             ],
         ], $userId);
 
@@ -466,8 +466,8 @@ final class DemoFactoryDataSeeder
             'paid_amount' => '4000.00',
             'payment_method' => 'cash',
             'items' => [
-                ['item_id' => $pajamaSummer->id, 'quantity' => '5.000', 'unit_price' => '1350.00'],
-                ['item_id' => $pajamaButton->id, 'quantity' => '2.500', 'unit_price' => '1710.00'],
+                ['item_id' => $pajamaSummer->id, 'quantity' => '60', 'total_pieces' => 60, 'price_mode' => 'dozen', 'unit_price' => '1350.00'],
+                ['item_id' => $pajamaButton->id, 'quantity' => '30', 'total_pieces' => 30, 'price_mode' => 'dozen', 'unit_price' => '1710.00'],
             ],
         ], $userId);
 
@@ -534,8 +534,8 @@ final class DemoFactoryDataSeeder
             'refunded_amount' => '500.00',
             'notes' => 'مرتجع مقاسات + دستة بها عيب خياطة',
             'items' => [
-                ['item_id' => $pajamaButton->id, 'quantity' => '1.000', 'unit_price' => '1710.00', 'condition' => 'good'],
-                ['item_id' => $pajamaSummer->id, 'quantity' => '0.500', 'unit_price' => '1350.00', 'condition' => 'damaged'],
+                ['item_id' => $pajamaButton->id, 'quantity' => '12.000', 'unit_price' => '142.50', 'condition' => 'good'],
+                ['item_id' => $pajamaSummer->id, 'quantity' => '6.000', 'unit_price' => '112.50', 'condition' => 'damaged'],
             ],
         ], $userId);
 

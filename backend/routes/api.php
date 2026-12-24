@@ -27,6 +27,7 @@ use App\Modules\Payments\Controllers\ListPaymentsController;
 use App\Modules\Payments\Controllers\StorePaymentController;
 use App\Modules\Production\Controllers\CancelProductionBatchController;
 use App\Modules\Production\Controllers\CancelShopFloorIssueController;
+use App\Modules\Production\Controllers\CancelStockAdjustmentController;
 use App\Modules\Production\Controllers\ListProductionBatchesController;
 use App\Modules\Production\Controllers\ListShopFloorIssuesController;
 use App\Modules\Production\Controllers\ListStockAdjustmentsController;
@@ -59,7 +60,8 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('/settings', ShowSettingsController::class);
             Route::put('/settings', UpdateSettingsController::class);
-            Route::put('/settings/password', UpdatePasswordController::class);
+            Route::put('/settings/password', UpdatePasswordController::class)
+                ->middleware('throttle:10,1');
 
             Route::get('/items', ListItemsController::class);
             Route::post('/items', StoreItemController::class);
@@ -116,6 +118,7 @@ Route::prefix('v1')->group(function (): void {
 
             Route::get('/stock-adjustments', ListStockAdjustmentsController::class);
             Route::post('/stock-adjustments', StoreStockAdjustmentController::class);
+            Route::post('/stock-adjustments/{stockAdjustment}/cancel', CancelStockAdjustmentController::class);
         });
     });
 });

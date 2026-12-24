@@ -15,7 +15,11 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
-import { createStockAdjustmentRequest, fetchStockAdjustments } from '../api/productionApi'
+import {
+  cancelStockAdjustmentRequest,
+  createStockAdjustmentRequest,
+  fetchStockAdjustments,
+} from '../api/productionApi'
 import { ADJUSTMENT_TYPE_LABELS, type StockAdjustmentType } from '../types'
 
 const TYPE_OPTIONS = (Object.entries(ADJUSTMENT_TYPE_LABELS) as [StockAdjustmentType, string][]).map(
@@ -28,6 +32,8 @@ export function StockAdjustmentsSection() {
   const [page, setPage] = useState(1)
   const [modalOpen, setModalOpen] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
+  const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
   const [itemId, setItemId] = useState('')
   const [adjType, setAdjType] = useState<StockAdjustmentType>('count_correction')
   const [quantity, setQuantity] = useState('')
@@ -58,11 +64,31 @@ export function StockAdjustmentsSection() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['stock-adjustments', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
       ])
       setModalOpen(false)
+      setErrorBanner(null)
       setBanner(`تم تسجيل حركة التسوية ${saved.adjustment_number} بنجاح`)
     },
     onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ التسوية')),
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => cancelStockAdjustmentRequest(id),
+    onSuccess: async (cancelled) => {
+      setConfirmCancelId(null)
+      setErrorBanner(null)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['stock-adjustments', factoryKey] }),
+        queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
+      ])
+      setBanner(`تم إلغاء التسوية ${cancelled.adjustment_number} وعكس أثرها على المخزن`)
+    },
+    onError: (err) => {
+      setConfirmCancelId(null)
+      setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء حركة التسوية'))
+    },
   })
 
   const handleSubmit = (e: FormEvent) => {
@@ -102,6 +128,7 @@ export function StockAdjustmentsSection() {
       </div>
 
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
+      {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
       {listQuery.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
@@ -127,15 +154,52 @@ export function StockAdjustmentsSection() {
                       <span className="num-ltr">{formatArabicDate(adj.adjustment_date)}</span>
                     </p>
                   </div>
-                  <div className="text-left text-xs">
-                    <p className="font-bold text-slate-900">
-                      الفرق: <span className="num-ltr">{formatQty(adj.diff_qty)}</span>{' '}
-                      {ITEM_SHORT_UNIT_LABELS[adj.item_unit]}
-                    </p>
-                    <p className="text-slate-600">
-                      قبل: <span className="num-ltr">{formatQty(adj.system_qty_before)}</span> → بعد:{' '}
-                      <span className="num-ltr font-semibold">{formatQty(adj.actual_qty_after)}</span>
-                    </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="text-left text-xs">
+                      <p className="font-bold text-slate-900">
+                        الفرق: <span className="num-ltr">{formatQty(adj.diff_qty)}</span>{' '}
+                        {ITEM_SHORT_UNIT_LABELS[adj.item_unit]}
+                      </p>
+                      <p className="text-slate-600">
+                        قبل: <span className="num-ltr">{formatQty(adj.system_qty_before)}</span> → بعد:{' '}
+                        <span className="num-ltr font-semibold">{formatQty(adj.actual_qty_after)}</span>
+                      </p>
+                    </div>
+                    {adj.status === 'posted' ? (
+                      confirmCancelId === adj.id ? (
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={cancelMutation.isPending}
+                            onClick={() => cancelMutation.mutate(adj.id)}
+                            className="min-h-8 rounded-lg bg-red-700 px-2.5 text-xs font-semibold text-white disabled:opacity-60"
+                          >
+                            تأكيد الإلغاء
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancelMutation.isPending}
+                            onClick={() => setConfirmCancelId(null)}
+                            className="min-h-8 rounded-lg border border-slate-300 px-2 text-xs font-semibold text-slate-700"
+                          >
+                            تراجع
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={cancelMutation.isPending}
+                          onClick={() => setConfirmCancelId(adj.id)}
+                          className="min-h-8 rounded-lg border border-red-200 px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                        >
+                          إلغاء
+                        </button>
+                      )
+                    ) : (
+                      <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                        ملغي
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -169,6 +233,22 @@ export function StockAdjustmentsSection() {
                 })),
               ]}
             />
+            {itemId ? (() => {
+              const selectedItem = items.find((i) => String(i.id) === itemId)
+              if (!selectedItem) return null
+              return (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                  الرصيد المسجل حالياً على النظام:{' '}
+                  <strong className="num-ltr text-slate-900">{selectedItem.current_stock}</strong>{' '}
+                  {ITEM_SHORT_UNIT_LABELS[selectedItem.unit]}
+                  {Number(selectedItem.damaged_stock) > 0 ? (
+                    <span className="mr-2 text-amber-800">
+                      (فرز تاني: <strong className="num-ltr">{selectedItem.damaged_stock}</strong>)
+                    </span>
+                  ) : null}
+                </div>
+              )
+            })() : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <TextInputField
                 id="adj_qty"

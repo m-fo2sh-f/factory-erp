@@ -28,6 +28,13 @@ if ($port80) {
     throw "بورت 80 مستخدم حالياً بواسطة ($owner). اقفل Laragon أو Apache الأول ثم أعد تشغيل السكريبت."
 }
 
+$port9000 = Get-NetTCPConnection -State Listen -LocalPort 9000 -ErrorAction SilentlyContinue |
+    Where-Object { (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName -ne "php-cgi" }
+if ($port9000) {
+    $owner = (Get-Process -Id ($port9000[0].OwningProcess) -ErrorAction SilentlyContinue).ProcessName
+    throw "بورت 9000 مستخدم حالياً بواسطة ($owner). اقفل البرنامج المستخدم للبورت ثم أعد تشغيل السكريبت."
+}
+
 New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
 # 3. Stop/remove existing services cleanly if re-installing
@@ -48,6 +55,9 @@ Write-Host "تسجيل خدمة $PhpService..."
 & $Nssm set $PhpService DisplayName "Tantawi ERP - PHP FastCGI"
 & $Nssm set $PhpService Description "PHP FastCGI worker for Al-Tantawy Factory ERP"
 & $Nssm set $PhpService Start SERVICE_AUTO_START
+if (Get-Service -Name "MariaDB" -ErrorAction SilentlyContinue) {
+    & $Nssm set $PhpService DependOnService MariaDB
+}
 & $Nssm set $PhpService AppStdout (Join-Path $LogsDir "php-out.log")
 & $Nssm set $PhpService AppStderr (Join-Path $LogsDir "php-err.log")
 & $Nssm set $PhpService AppRotateFiles 1
@@ -68,11 +78,22 @@ Write-Host "تسجيل خدمة $WebService..."
 & $Nssm set $WebService AppRotateBytes 5242880
 & $Nssm set $WebService AppRestartDelay 3000
 
-# 6. Start both services
+# 6. Start both services + quick health check
 Write-Host "تشغيل الخدمات..."
 & $Nssm start $PhpService
 Start-Sleep -Seconds 1
 & $Nssm start $WebService
+Start-Sleep -Seconds 2
+try {
+    $health = Invoke-RestMethod -Uri "http://localhost/api/v1/factories" -TimeoutSec 5
+    if (-not $health.success) {
+        Write-Warning "تحذير: السيرفر اشتغل لكن استجابة /api/v1/factories غير متوقعة."
+    } else {
+        Write-Host "فحص الصحة نجح: /api/v1/factories يستجيب بشكل طبيعي." -ForegroundColor Green
+    }
+} catch {
+    Write-Warning "تحذير: تعذر التحقق من /api/v1/factories حالياً: $($_.Exception.Message)"
+}
 
 # 7. Allow TCP port 80 on Private Wi-Fi network
 $fwName = "Tantawi ERP HTTP 80"

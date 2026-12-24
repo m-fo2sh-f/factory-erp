@@ -1,5 +1,6 @@
-﻿# One-click elevated setup for local laptop test / MariaDB reset + Migrations + Caddy + PHP Services
-# Reads DB_PASSWORD directly from C:\tantawi\backend\.env
+﻿param(
+    [switch]$SeedDemo
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -11,15 +12,20 @@ if ($DbPass -eq "" -or $DbPass -eq "CHANGE_ME_MARIADB_PASSWORD") {
     throw "يرجى كتابة DB_PASSWORD داخل C:\tantawi\backend\.env أولاً."
 }
 
-$MariadbExe  = "C:\Program Files\MariaDB 12.3\bin\mariadb.exe"
-$MariadbdExe = "C:\Program Files\MariaDB 12.3\bin\mariadbd.exe"
-$MyIni       = "C:\Program Files\MariaDB 12.3\data\my.ini"
-$PhpExe      = "C:\tantawi\runtime\php\php.exe"
-$LogFile     = "C:\tantawi\logs\finish-setup.log"
+$MariaDir = Get-ChildItem "C:\Program Files\MariaDB*" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+if (-not $MariaDir) {
+    throw "لم يتم العثور على مجلد تثبيت MariaDB داخل C:\Program Files."
+}
+
+$MariadbExe   = Join-Path $MariaDir.FullName "bin\mariadb.exe"
+$MariadbdExe  = Join-Path $MariaDir.FullName "bin\mariadbd.exe"
+$MariaAdmin   = Join-Path $MariaDir.FullName "bin\mariadb-admin.exe"
+$MyIni        = Join-Path $MariaDir.FullName "data\my.ini"
+$PhpExe       = "C:\tantawi\runtime\php\php.exe"
+$LogFile      = "C:\tantawi\logs\finish-setup.log"
 New-Item -ItemType Directory -Force -Path "C:\tantawi\logs" | Out-Null
 
-Start-Transcript -Path $LogFile -Force | Out-Null
-
+# NOTE: Transcript is NOT started before password commands so secrets are never written to logs.
 try {
     Write-Host "=== 1) ضبط حساب root لاستخدام mysql_native_password (متوافق مع PHP) ===" -ForegroundColor Cyan
     $escapedPass = $DbPass.Replace("'", "''")
@@ -36,10 +42,16 @@ try {
         $resetSql = "C:\tantawi\logs\reset-root.sql"
         Set-Content -Path $resetSql -Value $fixSql -Encoding ASCII
         $proc = Start-Process -FilePath $MariadbdExe -ArgumentList "--defaults-file=`"$MyIni`"", "--init-file=`"$resetSql`"", "--skip-networking" -PassThru -WindowStyle Hidden
-        Start-Sleep -Seconds 5
+        Start-Sleep -Seconds 6
         if (-not $proc.HasExited) {
-            Stop-Process -Id $proc.Id -Force
-            Start-Sleep -Seconds 2
+            if (Test-Path $MariaAdmin) {
+                $env:MYSQL_PWD = $DbPass
+                & $MariaAdmin -u root shutdown 2>$null
+                $env:MYSQL_PWD = ""
+            }
+            if (-not $proc.WaitForExit(10000)) {
+                throw "لم يتوقف mariadbd المؤقت بأمان — تم إلغاء الإجراء لحماية ملفات InnoDB."
+            }
         }
         Remove-Item -Path $resetSql -Force -ErrorAction SilentlyContinue
         Start-Service -Name MariaDB
@@ -54,22 +66,31 @@ try {
     $env:MYSQL_PWD = ""
     Write-Host "تم إنشاء القاعدتين بنجاح!" -ForegroundColor Green
 
-    Write-Host "=== 3) مزامنة الباسورد في backup-config.ps1 ===" -ForegroundColor Cyan
+    Write-Host "=== 3) مزامنة الباسورد في backup-config.ps1 (بشكل آمن) ===" -ForegroundColor Cyan
     $backupCfg = "C:\tantawi\scripts\backup-config.ps1"
     if (Test-Path $backupCfg) {
+        $singleQuotedPass = "'" + $DbPass.Replace("'", "''") + "'"
         $cfgText = Get-Content $backupCfg -Raw
-        $cfgText = $cfgText -replace '\$DbPassword\s*=\s*".*?"', ('$DbPassword      = "' + $DbPass + '"')
+        $cfgText = [regex]::Replace($cfgText, '\$DbPassword\s*=\s*(?:"[^"]*"|''[^'']*'')', ("`$DbPassword      = $singleQuotedPass"))
         Set-Content -Path $backupCfg -Value $cfgText -Encoding UTF8
     }
 
+    Start-Transcript -Path $LogFile -Force | Out-Null
+
     Write-Host "=== 4) تشغيل التهجير والتأسيس ===" -ForegroundColor Cyan
     Push-Location "C:\tantawi\backend"
-    & $PhpExe artisan factories:migrate
-    if ($LASTEXITCODE -ne 0) { throw "فشل factories:migrate" }
-    & $PhpExe artisan factories:seed
-    if ($LASTEXITCODE -ne 0) { throw "فشل factories:seed" }
-    & $PhpExe artisan factories:seed-demo --factory=factory_2
-    Pop-Location
+    try {
+        & $PhpExe artisan factories:migrate
+        if ($LASTEXITCODE -ne 0) { throw "فشل factories:migrate" }
+        & $PhpExe artisan factories:seed
+        if ($LASTEXITCODE -ne 0) { throw "فشل factories:seed" }
+        if ($SeedDemo) {
+            & $PhpExe artisan factories:seed-demo --factory=factory_2
+            if ($LASTEXITCODE -ne 0) { throw "فشل factories:seed-demo" }
+        }
+    } finally {
+        Pop-Location
+    }
 
     Write-Host "=== 5) تثبيت وتشغيل خدمات Windows (PHP + Caddy + Firewall + Desktop Icon) ===" -ForegroundColor Cyan
     & "C:\tantawi\deploy\setup-tantawi-server.ps1"
@@ -81,7 +102,8 @@ try {
     Write-Host "========================================" -ForegroundColor Green
 } catch {
     Write-Host "خطأ: $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
 } finally {
     $env:MYSQL_PWD = ""
-    Stop-Transcript | Out-Null
+    try { Stop-Transcript | Out-Null } catch {}
 }

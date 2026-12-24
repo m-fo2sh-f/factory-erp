@@ -165,7 +165,7 @@ describe('InventoryPage', () => {
     expect(screen.queryByLabelText(/سعر البيع/)).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('نوع الصنف'), { target: { value: 'finished' } })
-    expect(screen.getByLabelText('وحدة القياس')).toHaveValue('dozen')
+    expect(screen.getByText(/بالقطعة \(مع التحويل التلقائي للدستة/)).toBeInTheDocument()
     expect(screen.getByLabelText(/سعر البيع/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('نوع الصنف'), { target: { value: 'fabric' } })

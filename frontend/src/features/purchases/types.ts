@@ -70,6 +70,9 @@ export interface CreatePurchaseInvoicePayload {
   discount: string
   paid_amount: string
   payment_method: ImmediatePaymentMethod
+  cheque_amount?: string
+  cheque_number?: string | null
+  cheque_due_date?: string | null
   notes: string | null
   items: CreatePurchaseInvoiceLinePayload[]
 }

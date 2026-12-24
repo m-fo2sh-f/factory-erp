@@ -42,13 +42,19 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
             return;
         }
 
+        $desc = 'رصيد أول المدة (دائن)';
+        $partyType = Party::query()->whereKey($partyId)->value('type');
+        if ($partyType === 'supplier') {
+            $desc = 'رصيد أول المدة (رصيد دائن للمصنع)';
+        }
+
         $this->ledger->appendEntry(
             partyId: $partyId,
             entryType: 'opening_balance',
             transactionDate: $today,
             addition: '0.00',
             deduction: DecimalMath::subMoney('0.00', $normalized),
-            description: 'رصيد أول المدة (دائن)',
+            description: $desc,
             referenceType: 'party',
             referenceId: $partyId,
             createdBy: $userId,

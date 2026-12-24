@@ -14,6 +14,12 @@ final class DecimalMath
 
     public const int COST_SCALE = 4;
 
+    public const string MAX_MONEY = '9999999999.99';
+
+    public const string MAX_QTY = '999999999.999';
+
+    public const string MAX_COST = '9999999999.9999';
+
     private const int MIN_DIV_SCALE = 12;
 
     public static function money(string|int $value): string
@@ -206,6 +212,27 @@ final class DecimalMath
     public static function isNegative(string|int $value): bool
     {
         return self::compare($value, '0') < 0;
+    }
+
+    public static function isWholeNumber(string|int $value): bool
+    {
+        $normalized = self::normalize($value);
+        $pos = strpos($normalized, '.');
+        if ($pos === false) {
+            return true;
+        }
+
+        return (bool) preg_match('/^0+$/', substr($normalized, $pos + 1));
+    }
+
+    public static function exceedsMaxMoney(string|int $value): bool
+    {
+        return self::gt($value, self::MAX_MONEY);
+    }
+
+    public static function exceedsMaxCost(string|int $value): bool
+    {
+        return self::gt($value, self::MAX_COST);
     }
 
     public static function min(string|int $left, string|int $right, int $scale = self::QTY_SCALE): string

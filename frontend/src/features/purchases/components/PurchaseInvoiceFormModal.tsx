@@ -6,6 +6,8 @@ import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { SelectField } from '../../../shared/components/SelectField'
 import { compareDecimal } from '../../../shared/utils/decimalCalc'
 import { formatMoney } from '../../../shared/utils/formatters'
+import { PartySearchSelect } from '../../parties/components/PartySearchSelect'
+import { InvoiceChequeFields } from '../../payments/components/InvoiceChequeFields'
 import { usePurchaseInvoiceForm } from '../hooks/usePurchaseInvoiceForm'
 import {
   PAYMENT_METHOD_LABELS,
@@ -54,15 +56,13 @@ export function PurchaseInvoiceFormModal({
         ) : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <SelectField
+          <PartySearchSelect
             id="purchase_supplier"
             label="المورد"
-            value={vm.partyId}
-            onChange={vm.handleSelectSupplier}
-            options={[
-              { value: '', label: 'اختر المورد...' },
-              ...vm.suppliers.map((s) => ({ value: String(s.id), label: s.name })),
-            ]}
+            partyType="supplier"
+            selectedId={vm.partyId}
+            initialLabel={copyFrom?.supplier_name ?? ''}
+            onSelect={(nextId) => vm.handleSelectSupplier(nextId)}
           />
           <TextInputField
             id="purchase_date"
@@ -142,6 +142,27 @@ export function PurchaseInvoiceFormModal({
           )}
         </div>
 
+        <InvoiceChequeFields
+          idPrefix="purchase"
+          partyRole="supplier"
+          enabled={vm.hasCheque}
+          onToggle={(next) => {
+            vm.setHasCheque(next)
+            if (!next) {
+              vm.setChequeAmount('')
+              vm.setChequeNumber('')
+              vm.setChequeDueDate('')
+            }
+          }}
+          amount={vm.chequeAmount}
+          onAmountChange={vm.setChequeAmount}
+          chequeNumber={vm.chequeNumber}
+          onChequeNumberChange={vm.setChequeNumber}
+          dueDate={vm.chequeDueDate}
+          onDueDateChange={vm.setChequeDueDate}
+          maxRemaining={vm.remainingAmount}
+        />
+
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
           <div>
             <p className="text-xs text-slate-500">إجمالي الأصناف</p>
@@ -156,10 +177,20 @@ export function PurchaseInvoiceFormModal({
             </p>
           </div>
           <div>
-            <p className="text-xs text-slate-500">المتبقي على الحساب</p>
+            <p className="text-xs text-slate-500">
+              {vm.hasCheque && compareDecimal(vm.safeCheque, '0', 2) > 0
+                ? 'المتبقي على الحساب (شامل الشيك المعلق)'
+                : 'المتبقي على الحساب'}
+            </p>
             <p className="font-bold text-amber-800">
               <span className="num-ltr">{formatMoney(vm.remainingAmount)}</span> جنيه
             </p>
+            {vm.hasCheque && compareDecimal(vm.safeCheque, '0', 2) > 0 ? (
+              <p className="text-[10.5px] text-slate-600">
+                منه شيك آجل <span className="num-ltr font-semibold">{formatMoney(vm.safeCheque)}</span> + باقي{' '}
+                <span className="num-ltr font-semibold">{formatMoney(vm.remainingAfterCheque)}</span> ج
+              </p>
+            ) : null}
           </div>
         </div>
 

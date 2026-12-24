@@ -3,6 +3,8 @@ import type { PartyItem } from '../../parties/types'
 import { getPartyBalanceDisplay } from '../../parties/utils/balanceDisplay'
 import type { FactorySettings } from '../../settings/types'
 import {
+  LEDGER_LINES_SEPARATOR,
+  formatLedgerDescription,
   formatLedgerEntryLine,
   formatLedgerPaymentHint,
   type LedgerResponse,
@@ -63,33 +65,42 @@ export function PartyLedgerPrintView({
         </div>
       </div>
 
-      <div className="mb-2.5 grid grid-cols-5 gap-1.5 rounded border border-slate-400 bg-slate-50 p-2 text-[10px]">
-        <div className="col-span-2 border-l border-slate-300 pl-2">
-          <p className="text-[9px] text-slate-600">اسم {partyRoleLabel}</p>
-          <p className="text-xs font-bold text-slate-900">{party.name}</p>
-          {phone ? <p className="num-ltr text-right text-[9px] text-slate-700">{phone}</p> : null}
+      <div className="mb-2.5 overflow-hidden rounded border border-slate-400 bg-slate-50 text-[10px]">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-300 bg-white px-2.5 py-1.5">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[9.5px] font-semibold text-slate-600">اسم {partyRoleLabel}:</span>
+            <span className="text-xs font-bold text-slate-900">{party.name}</span>
+          </div>
+          {phone ? (
+            <span className="num-ltr text-[9.5px] font-semibold text-slate-700">{phone}</span>
+          ) : null}
         </div>
-        <div className="border-l border-slate-300 pl-1.5 text-center">
-          <p className="text-[9px] text-slate-600">بداية الفترة</p>
-          <p className="num-ltr mt-0.5 text-[11px] font-bold text-slate-900">
-            {formatMoney(ledger.opening_balance)}
-          </p>
-        </div>
-        <div className="border-l border-slate-300 pl-1.5 text-center">
-          <p className="text-[9px] text-slate-600">إضافات / تنزيلات</p>
-          <p className="num-ltr mt-0.5 text-[10px] font-semibold text-slate-900">
-            +{formatMoney(ledger.total_additions)}
-          </p>
-          <p className="num-ltr text-[10px] font-semibold text-slate-700">
-            -{formatMoney(ledger.total_deductions)}
-          </p>
-        </div>
-        <div className="text-center">
-          <p className="text-[9px] font-bold text-slate-800">إجمالي الحساب</p>
-          <p className="num-ltr mt-0.5 text-xs font-bold text-slate-950">
-            {balance.formattedAbs}
-          </p>
-          <p className="text-[8.5px] font-semibold text-slate-700">{balance.caption}</p>
+        <div className="grid grid-cols-4 divide-x divide-x-reverse divide-slate-300 text-center">
+          <div className="px-2 py-1.5">
+            <p className="text-[9px] text-slate-600">رصيد بداية الفترة</p>
+            <p className="num-ltr mt-0.5 text-[11px] font-bold text-slate-900">
+              {formatMoney(ledger.opening_balance)}
+            </p>
+          </div>
+          <div className="px-2 py-1.5">
+            <p className="text-[9px] text-slate-600">إجمالي الإضافات</p>
+            <p className="num-ltr mt-0.5 text-[11px] font-bold text-slate-900">
+              {formatMoney(ledger.total_additions)}
+            </p>
+          </div>
+          <div className="px-2 py-1.5">
+            <p className="text-[9px] text-slate-600">إجمالي المدفوعات والتنزيلات</p>
+            <p className="num-ltr mt-0.5 text-[11px] font-bold text-emerald-800">
+              {formatMoney(ledger.total_deductions)}
+            </p>
+          </div>
+          <div className="bg-sky-50 px-2 py-1.5">
+            <p className="text-[9px] font-bold text-[#1E3A5F]">إجمالي الحساب</p>
+            <p className="num-ltr mt-0.5 text-xs font-bold text-slate-950">
+              {balance.formattedAbs}
+            </p>
+            <p className="text-[8.5px] font-semibold text-[#1E3A5F]">{balance.formalCaption}</p>
+          </div>
         </div>
       </div>
 
@@ -120,9 +131,13 @@ export function PartyLedgerPrintView({
                   </td>
                   <td className="border border-slate-300 px-1.5 py-1">
                     <div className="flex flex-wrap items-baseline gap-x-1.5">
-                      <span className="font-bold text-slate-900">{row.description}</span>
+                      <span className="font-bold text-slate-900">
+                        {formatLedgerDescription(row.description, row.reference_number)}
+                      </span>
                       {row.reference_number ? (
-                        <span className="num-ltr text-[8.5px] text-slate-600">#{row.reference_number}</span>
+                        <span className="num-ltr text-[8.5px] font-normal text-slate-500">
+                          #{row.reference_number}
+                        </span>
                       ) : null}
                       {paymentHint ? (
                         <span className="text-[8.5px] text-slate-700">({paymentHint})</span>
@@ -130,7 +145,7 @@ export function PartyLedgerPrintView({
                     </div>
                     {row.lines.length > 0 ? (
                       <p className="mt-0.5 text-[9px] text-slate-800">
-                        {row.lines.map(formatLedgerEntryLine).join('  •  ')}
+                        {row.lines.map(formatLedgerEntryLine).join(LEDGER_LINES_SEPARATOR)}
                       </p>
                     ) : null}
                   </td>

@@ -124,6 +124,8 @@ final class PartyLedgerDetailsEnricher
                 'unit' => (string) ($item->item?->unit ?? 'piece'),
                 'quantity' => DecimalMath::qty((string) $item->quantity),
                 'unit_price' => DecimalMath::money((string) $item->unit_price),
+                'price_mode' => $item->price_mode !== null ? (string) $item->price_mode : null,
+                'quoted_price' => $item->quoted_price !== null ? DecimalMath::money((string) $item->quoted_price) : null,
                 'subtotal' => DecimalMath::money((string) $item->subtotal),
                 'rolls_count' => null,
                 'condition' => $item->stock_bucket === 'damaged' ? 'damaged' : null,

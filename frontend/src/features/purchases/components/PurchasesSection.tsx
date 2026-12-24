@@ -176,6 +176,7 @@ export function PurchasesSection() {
           onSaved={(saved) => {
             setFormOpen(false)
             setCopySource(null)
+            setSelectedInvoice(saved)
             setBanner(`تم حفظ فاتورة الشراء ${saved.invoice_number} وإضافة البضاعة للمخزن بنجاح`)
           }}
         />

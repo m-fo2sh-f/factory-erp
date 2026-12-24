@@ -8,7 +8,7 @@ import { TextInputField } from '../../../shared/components/FormField'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { SelectField } from '../../../shared/components/SelectField'
 import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
-import { isPositiveQty } from '../../../shared/utils/validation'
+import { isPositiveMoney } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 import type { PartyItem } from '../../parties/types'
@@ -23,6 +23,8 @@ import {
   formatEgyptianWhatsAppPhone,
 } from '../utils/whatsappStatement'
 import {
+  LEDGER_LINES_SEPARATOR,
+  formatLedgerDescription,
   formatLedgerEntryLine,
   formatLedgerPaymentHint,
   type LedgerResponse,
@@ -56,6 +58,10 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const [chequeNumber, setChequeNumber] = useState('')
   const [notes, setNotes] = useState('')
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [confirmAction, setConfirmAction] = useState<{
+    kind: 'clear' | 'bounce' | 'cancel_payment'
+    id: number
+  } | null>(null)
   const [waGenerating, setWaGenerating] = useState(false)
   const [waShareData, setWaShareData] = useState<{
     pages: StatementPageAsset[]
@@ -128,24 +134,46 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const clearCheque = useMutation({
     mutationFn: (id: number) => apiClient.post(`/payments/${id}/clear`),
     onSuccess: async () => {
+      setConfirmAction(null)
       await refresh()
       setMsg({ type: 'success', text: 'تم تأكيد تحصيل الشيك وتحديث كشف الحساب' })
     },
-    onError: (err) => setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تحصيل الشيك') }),
+    onError: (err) => {
+      setConfirmAction(null)
+      setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تحصيل الشيك') })
+    },
   })
 
   const bounceCheque = useMutation({
     mutationFn: (id: number) => apiClient.post(`/payments/${id}/bounce`),
     onSuccess: async () => {
+      setConfirmAction(null)
       await refresh()
       setMsg({ type: 'success', text: 'تم تسجيل ارتداد الشيك' })
+    },
+    onError: (err) => {
+      setConfirmAction(null)
+      setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تسجيل ارتداد الشيك') })
+    },
+  })
+
+  const cancelPayment = useMutation({
+    mutationFn: (id: number) => apiClient.post(`/payments/${id}/cancel`),
+    onSuccess: async () => {
+      setConfirmAction(null)
+      await refresh()
+      setMsg({ type: 'success', text: 'تم إلغاء السند وعكس أثره في كشف الحساب' })
+    },
+    onError: (err) => {
+      setConfirmAction(null)
+      setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر إلغاء السند') })
     },
   })
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     setMsg(null)
-    if (!isPositiveQty(amount)) return setMsg({ type: 'error', text: 'يرجى إدخال مبلغ صحيح أكبر من صفر' })
+    if (!isPositiveMoney(amount)) return setMsg({ type: 'error', text: 'يرجى إدخال مبلغ صحيح أكبر من صفر (بحد أقصى خانتين عشريتين)' })
     if (method === 'cheque' && !dueDate) return setMsg({ type: 'error', text: 'يرجى تحديد تاريخ استحقاق الشيك' })
     createPay.mutate()
   }
@@ -224,7 +252,7 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   return (
     <ModalDialog
       title={`كشف حساب ودفعات: ${party.name}`}
-      description={`الرصيد الحالي: ${bal.formattedAbs} جنيه (${bal.caption})`}
+      description={`إجمالي الحساب: ${bal.formattedAbs} جنيه (${bal.formalCaption})`}
       maxWidthClass="max-w-3xl"
       hideHeaderOnPrint
       onClose={onClose}
@@ -295,21 +323,65 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
                   {chq.cheque_number ? ` • شيك ${chq.cheque_number}` : ''}
                   {chq.due_date ? ` • يستحق ${formatArabicDate(chq.due_date)}` : ''}
                 </span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => clearCheque.mutate(chq.id)}
-                    className="min-h-8 rounded-md bg-emerald-700 px-2.5 font-semibold text-white"
-                  >
-                    تأكيد التحصيل
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => bounceCheque.mutate(chq.id)}
-                    className="min-h-8 rounded-md border border-red-200 px-2.5 font-semibold text-red-700"
-                  >
-                    ارتداد
-                  </button>
+                <div className="flex flex-wrap gap-1.5">
+                  {confirmAction?.kind === 'clear' && confirmAction.id === chq.id ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={clearCheque.isPending}
+                        onClick={() => clearCheque.mutate(chq.id)}
+                        className="min-h-8 rounded-md bg-emerald-700 px-2.5 font-semibold text-white disabled:opacity-60"
+                      >
+                        تأكيد نهائي للتحصيل
+                      </button>
+                      <button
+                        type="button"
+                        disabled={clearCheque.isPending}
+                        onClick={() => setConfirmAction(null)}
+                        className="min-h-8 rounded-md border border-slate-300 px-2 font-semibold text-slate-700"
+                      >
+                        تراجع
+                      </button>
+                    </>
+                  ) : confirmAction?.kind === 'bounce' && confirmAction.id === chq.id ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bounceCheque.isPending}
+                        onClick={() => bounceCheque.mutate(chq.id)}
+                        className="min-h-8 rounded-md bg-red-700 px-2.5 font-semibold text-white disabled:opacity-60"
+                      >
+                        تأكيد الارتداد
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bounceCheque.isPending}
+                        onClick={() => setConfirmAction(null)}
+                        className="min-h-8 rounded-md border border-slate-300 px-2 font-semibold text-slate-700"
+                      >
+                        تراجع
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={clearCheque.isPending || bounceCheque.isPending}
+                        onClick={() => setConfirmAction({ kind: 'clear', id: chq.id })}
+                        className="min-h-8 rounded-md bg-emerald-700 px-2.5 font-semibold text-white disabled:opacity-60"
+                      >
+                        تأكيد التحصيل
+                      </button>
+                      <button
+                        type="button"
+                        disabled={clearCheque.isPending || bounceCheque.isPending}
+                        onClick={() => setConfirmAction({ kind: 'bounce', id: chq.id })}
+                        className="min-h-8 rounded-md border border-red-200 px-2.5 font-semibold text-red-700 disabled:opacity-60"
+                      >
+                        ارتداد
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             ))}
@@ -380,10 +452,11 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
               </p>
             </div>
             <div className="rounded-lg border border-[#1E3A5F]/20 bg-sky-50/70 px-3 py-2">
-              <p className="text-[11px] font-semibold text-[#1E3A5F]">الرصيد النهائي</p>
+              <p className="text-[11px] font-semibold text-[#1E3A5F]">إجمالي الحساب</p>
               <p className="num-ltr mt-0.5 text-sm font-bold text-[#1E3A5F]">
-                {formatMoney(ledgerQuery.data.closing_balance)}
+                {bal.formattedAbs}
               </p>
+              <p className="text-[10px] font-semibold text-slate-600">{bal.formalCaption}</p>
             </div>
           </div>
         ) : null}
@@ -409,22 +482,71 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
               ) : (
                 (ledgerQuery.data?.entries ?? []).map((row) => {
                   const paymentHint = formatLedgerPaymentHint(row.payment_meta)
+                  const canCancelStandalonePayment =
+                    row.reference_type === 'payment' &&
+                    row.entry_type !== 'reversal' &&
+                    row.reference_id !== null
+                  const alreadyReversed =
+                    canCancelStandalonePayment &&
+                    (ledgerQuery.data?.entries ?? []).some(
+                      (other) =>
+                        other.entry_type === 'reversal' &&
+                        other.reference_type === 'payment' &&
+                        other.reference_id === row.reference_id,
+                    )
                   return (
                     <tr key={row.id} className="align-top">
                       <td className="num-ltr whitespace-nowrap px-3 py-2 text-slate-600">{formatArabicDate(row.transaction_date)}</td>
                       <td className="px-3 py-2 text-slate-900">
-                        <div className="flex flex-wrap items-baseline gap-x-1.5">
-                          <span className="font-semibold">{row.description}</span>
-                          {row.reference_number ? (
-                            <span className="num-ltr text-[11px] text-slate-500">#{row.reference_number}</span>
-                          ) : null}
-                          {paymentHint ? (
-                            <span className="text-[11px] text-slate-500">({paymentHint})</span>
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                          <div className="flex flex-wrap items-baseline gap-x-1.5">
+                            <span className="font-semibold">
+                              {formatLedgerDescription(row.description, row.reference_number)}
+                            </span>
+                            {row.reference_number ? (
+                              <span className="num-ltr text-[11px] font-normal text-slate-400">
+                                #{row.reference_number}
+                              </span>
+                            ) : null}
+                            {paymentHint ? (
+                              <span className="text-[11px] text-slate-500">({paymentHint})</span>
+                            ) : null}
+                          </div>
+                          {canCancelStandalonePayment && !alreadyReversed && row.reference_id ? (
+                            confirmAction?.kind === 'cancel_payment' && confirmAction.id === row.reference_id ? (
+                              <div className="flex gap-1">
+                                <button
+                                  type="button"
+                                  disabled={cancelPayment.isPending}
+                                  onClick={() => cancelPayment.mutate(row.reference_id!)}
+                                  className="rounded bg-red-700 px-2 py-0.5 text-[10px] font-semibold text-white disabled:opacity-60"
+                                >
+                                  تأكيد الإلغاء
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={cancelPayment.isPending}
+                                  onClick={() => setConfirmAction(null)}
+                                  className="rounded border border-slate-300 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                                >
+                                  تراجع
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={cancelPayment.isPending}
+                                onClick={() => setConfirmAction({ kind: 'cancel_payment', id: row.reference_id! })}
+                                className="rounded border border-red-200 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60"
+                              >
+                                إلغاء السند
+                              </button>
+                            )
                           ) : null}
                         </div>
                         {row.lines.length > 0 ? (
                           <p className="mt-0.5 text-[11px] text-slate-600">
-                            {row.lines.map(formatLedgerEntryLine).join('  •  ')}
+                            {row.lines.map(formatLedgerEntryLine).join(LEDGER_LINES_SEPARATOR)}
                           </p>
                         ) : null}
                       </td>

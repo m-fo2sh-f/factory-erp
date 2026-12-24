@@ -57,7 +57,7 @@ final class CancelReturnAction
                         $this->stockBuckets->issueDamaged(
                             itemId: (int) $line->item_id,
                             quantity: (string) $line->quantity,
-                            unitCost: '0.0000',
+                            unitCost: DecimalMath::cost((string) ($line->unit_cost ?? '0')),
                             referenceType: 'return_cancel',
                             referenceId: $doc->id,
                             createdBy: $userId,

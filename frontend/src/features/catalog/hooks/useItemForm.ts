@@ -15,7 +15,7 @@ import type { CatalogItem, ItemType, ItemUnit } from '../types'
 const DEFAULT_UNIT_BY_TYPE: Record<ItemType, ItemUnit> = {
   fabric: 'kg',
   supply: 'piece',
-  finished: 'dozen',
+  finished: 'piece',
 }
 
 export function useItemForm(
@@ -56,6 +56,8 @@ export function useItemForm(
     setType(nextType)
     if (!editingItem) {
       setUnit(DEFAULT_UNIT_BY_TYPE[nextType])
+    } else if (nextType === 'finished' && !hasStock) {
+      setUnit('piece')
     }
     if (nextType !== 'finished') {
       setDefaultSalePrice('')

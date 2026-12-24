@@ -86,6 +86,43 @@ final class PaymentRecorderService implements PaymentRecorderInterface
         });
     }
 
+    public function recordPendingCheque(
+        int $partyId,
+        string $direction,
+        string $amount,
+        string $paymentDate,
+        string $dueDate,
+        int $createdBy,
+        ?string $chequeNumber = null,
+        ?string $referenceType = null,
+        ?int $referenceId = null,
+        ?string $notes = null,
+    ): Payment {
+        $safeAmount = DecimalMath::money($amount);
+        if (! DecimalMath::isPositive($safeAmount)) {
+            throw new InvalidArgumentException('مبلغ الشيك الآجل يجب أن يكون أكبر من صفر.');
+        }
+
+        // Post-dated cheques NEVER alter party_ledger or current_balance until manually cleared!
+        return Payment::query()->create([
+            'payment_number' => $this->sequences->next('payment', 'PAY', 6),
+            'party_id' => $partyId,
+            'direction' => $direction,
+            'kind' => 'payment',
+            'method' => 'cheque',
+            'amount' => $safeAmount,
+            'cheque_number' => $chequeNumber,
+            'due_date' => $dueDate,
+            'status' => 'pending',
+            'payment_date' => $paymentDate,
+            'cleared_at' => null,
+            'reference_type' => $referenceType,
+            'reference_id' => $referenceId,
+            'notes' => $notes,
+            'created_by' => $createdBy,
+        ]);
+    }
+
     public function cancelLinkedClearedPayments(
         string $referenceType,
         int $referenceId,
@@ -102,6 +139,15 @@ final class PaymentRecorderService implements PaymentRecorderInterface
             $createdBy,
             $originalWasAddition,
         ): void {
+            // Cancel any pending deferred cheques linked to this invoice (no ledger entry was ever posted)
+            Payment::query()
+                ->where('reference_type', $referenceType)
+                ->where('reference_id', $referenceId)
+                ->where('status', 'pending')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->update(['status' => 'cancelled']);
+
             $payments = Payment::query()
                 ->where('reference_type', $referenceType)
                 ->where('reference_id', $referenceId)

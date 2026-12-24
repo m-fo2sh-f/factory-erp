@@ -2,9 +2,10 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ArchivePath,
-    [string]$PhotosSource = "",
-    [string]$AppRoot      = "C:\tantawi",
-    [string]$ConfigFile   = "C:\tantawi\scripts\backup-config.ps1"
+    [string]$PhotosSource    = "",
+    [string]$AppRoot         = "C:\tantawi",
+    [string]$ConfigFile      = "C:\tantawi\scripts\backup-config.ps1",
+    [string]$RestoreDbSuffix = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,27 +48,57 @@ try {
 
     $DbExe = Find-DbClient
     foreach ($db in $Databases) {
+        if ($db -notmatch '^[A-Za-z0-9_]+$') {
+            throw "اسم قاعدة البيانات غير صالح: $db"
+        }
+        $targetDb = if ($RestoreDbSuffix -ne "") {
+            if ($RestoreDbSuffix -notmatch '^_[A-Za-z0-9_]+$') {
+                throw "لاحقة قاعدة البيانات الاختبارية غير صالحة (مثال: _restore_test): $RestoreDbSuffix"
+            }
+            "$db$RestoreDbSuffix"
+        } else {
+            $db
+        }
         $sqlFile = Join-Path $TmpDir "$db.sql"
         if (-not (Test-Path $sqlFile)) {
             Write-Warning "لم يُعثر على ملف $db.sql داخل الأرشيف — تم التخطي."
             continue
         }
         if ($DbPassword -ne "") { $env:MYSQL_PWD = $DbPassword }
-        Write-Host "جاري استرجاع قاعدة البيانات: $db ..."
-        & $DbExe --host=$DbHost --port=$DbPort --user=$DbUser -e "CREATE DATABASE IF NOT EXISTS \`$db\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        Get-Content $sqlFile -Raw -Encoding UTF8 | & $DbExe --host=$DbHost --port=$DbPort --user=$DbUser --default-character-set=utf8mb4 $db
+        Write-Host "جاري استرجاع قاعدة البيانات: $db -> $targetDb ..."
+        $createSql = "CREATE DATABASE IF NOT EXISTS ``$targetDb`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        & $DbExe --host=$DbHost --port=$DbPort --user=$DbUser -e $createSql
+        if ($LASTEXITCODE -ne 0) {
+            throw "فشل إنشاء قاعدة البيانات $targetDb (exit code $LASTEXITCODE)"
+        }
+        # Pass raw UTF-8 bytes directly via cmd stdin redirection (avoids PowerShell 5.1 pipe ASCII mangling & high RAM use)
+        $importCmd = "`"$DbExe`" --host=$DbHost --port=$DbPort --user=$DbUser --default-character-set=utf8mb4 $targetDb < `"$sqlFile`""
+        & cmd.exe /c $importCmd
+        if ($LASTEXITCODE -ne 0) {
+            throw "فشل استيراد ملف $db.sql إلى $targetDb (exit code $LASTEXITCODE)"
+        }
         $env:MYSQL_PWD = ""
-        Write-Host "تم استرجاع $db بنجاح." -ForegroundColor Green
+        Write-Host "تم استرجاع $targetDb بنجاح." -ForegroundColor Green
+    }
+
+    $envBackupFile = Join-Path $TmpDir "backend.env.bak"
+    if (Test-Path $envBackupFile) {
+        Write-Host "ملاحظة: يحتوي الأرشيف على نسخة إعدادات backend.env.bak (تم الاحتفاظ بـ .env الحالي كما هو لحمايته)." -ForegroundColor Yellow
     }
 
     if ($PhotosSource -ne "" -and (Test-Path $PhotosSource)) {
         $target = Join-Path $AppRoot "backend\storage\app\private"
         New-Item -ItemType Directory -Force -Path $target | Out-Null
-        Copy-Item -Path (Join-Path $PhotosSource "*") -Destination $target -Recurse -Force
-        Write-Host "تم استرجاع مجلد الصور بنجاح." -ForegroundColor Green
+        & robocopy $PhotosSource $target /E /XF ".gitignore" /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "فشل استرجاع مجلد الصور (robocopy exit code $LASTEXITCODE)"
+        }
+        $restoredCount = @(Get-ChildItem -Path $target -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
+        Write-Host "تم استرجاع مجلد الصور بنجاح (إجمالي $restoredCount صورة)." -ForegroundColor Green
     }
 
     Write-Host "اكتملت عملية الاسترجاع بنجاح!" -ForegroundColor Cyan
 } finally {
+    $env:MYSQL_PWD = ""
     if (Test-Path $TmpDir) { Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

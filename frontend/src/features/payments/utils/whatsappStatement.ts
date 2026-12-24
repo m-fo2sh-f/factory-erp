@@ -1,4 +1,5 @@
 import { formatArabicDate } from '../../../shared/utils/formatters'
+import { normalizeDigitsToAscii } from '../../../shared/utils/validation'
 import type { PartyItem } from '../../parties/types'
 import { getPartyBalanceDisplay } from '../../parties/utils/balanceDisplay'
 import type { FactorySettings } from '../../settings/types'
@@ -6,23 +7,32 @@ import type { LedgerResponse } from './ledgerFormat'
 
 export function formatEgyptianWhatsAppPhone(phone: string | null | undefined): string | null {
   if (!phone) return null
-  const digits = phone.replace(/\D/g, '')
+  let digits = normalizeDigitsToAscii(phone).replace(/\D/g, '')
   if (digits.length < 10) return null
 
-  if (digits.startsWith('0020') && digits.length >= 13) {
-    return digits.slice(2)
+  if (digits.startsWith('0020')) {
+    digits = digits.slice(2)
   }
-  if (digits.startsWith('20') && digits.length >= 12) {
+  // Fix common Egyptian typo: +20 010xxxxxxxx -> 2010xxxxxxxx
+  if (digits.startsWith('200') && digits.length === 13 && /^2001[0125]/.test(digits)) {
+    return `20${digits.slice(3)}`
+  }
+  if (digits.startsWith('20') && digits.length === 12 && /^201[0125]/.test(digits)) {
     return digits
   }
-  if (digits.startsWith('0') && digits.length === 11) {
+  if (digits.startsWith('0') && digits.length === 11 && /^01[0125]/.test(digits)) {
     return `2${digits}`
   }
-  if (digits.startsWith('1') && digits.length === 10) {
+  if (digits.startsWith('1') && digits.length === 10 && /^1[0125]/.test(digits)) {
     return `20${digits}`
   }
 
-  return digits
+  // Reject invalid Egyptian landlines (e.g. 02-12345678) that break wa.me
+  if (/^0[2-9]/.test(digits)) {
+    return null
+  }
+
+  return digits.length >= 11 ? digits : null
 }
 
 export function formatStatementPeriodLabel(from: string, to: string): string {
@@ -52,7 +62,7 @@ export function buildWhatsAppCaption(
   return [
     `تحية طيبة ${party.name}،`,
     `مرفق كشف الحساب من ${factoryName} (${period}).`,
-    `إجمالي الحساب: ${balance.formattedAbs} جنيه (${balance.caption}).`,
+    `إجمالي الحساب (${balance.formalCaption}): \u2066${balance.formattedAbs}\u2069 جنيه`,
   ].join('\n')
 }
 

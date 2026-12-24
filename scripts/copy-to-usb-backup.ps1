@@ -26,7 +26,16 @@ Get-ChildItem -Path (Join-Path $BackupRoot "db") -File -ErrorAction SilentlyCont
 # Incremental copy of photos using robocopy (copies only new/changed files)
 $photosSrc = Join-Path $AppRoot "backend\storage\app\private"
 if (Test-Path $photosSrc) {
-    robocopy $photosSrc $photosTarget /E /XO /NFL /NDL /NJH /NJS /NP | Out-Null
+    & robocopy $photosSrc $photosTarget /E /XO /XF ".gitignore" /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        throw "فشل نسخ مجلد الصور إلى الفلاشة (robocopy exit code $LASTEXITCODE)."
+    }
+    $srcCount = @(Get-ChildItem -Path $photosSrc -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
+    $dstCount = @(Get-ChildItem -Path $photosTarget -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
+    if ($dstCount -lt $srcCount) {
+        throw "تحذير: عدد الصور على الفلاشة ($dstCount) أقل من عدد الصور على الجهاز ($srcCount)!"
+    }
+    Write-Host "تم التحقق من نسخ الصور: $dstCount / $srcCount صورة سليمة." -ForegroundColor Green
 }
 
 Write-Host "تم النسخ الاحتياطي إلى الفلاشة ($usbRoot) بنجاح!" -ForegroundColor Green

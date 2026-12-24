@@ -11,6 +11,7 @@ use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -18,15 +19,25 @@ final class ExpensesController
 {
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'category' => ['nullable', 'string'],
+        ], [
+            'from.date_format' => 'صيغة تاريخ البداية غير صحيحة',
+            'to.date_format' => 'صيغة تاريخ النهاية غير صحيحة',
+            'to.after_or_equal' => 'تاريخ النهاية يجب أن يكون بعد أو يساوي تاريخ البداية',
+        ]);
+
         $query = Expense::query()->orderByDesc('expense_date')->orderByDesc('id');
 
-        if ($request->query('from')) {
-            $query->where('expense_date', '>=', (string) $request->query('from'));
+        if (isset($validated['from']) && $validated['from'] !== '') {
+            $query->where('expense_date', '>=', (string) $validated['from']);
         }
-        if ($request->query('to')) {
-            $query->where('expense_date', '<=', (string) $request->query('to'));
+        if (isset($validated['to']) && $validated['to'] !== '') {
+            $query->where('expense_date', '<=', (string) $validated['to']);
         }
-        $cat = $request->query('category');
+        $cat = $validated['category'] ?? null;
         if (is_string($cat) && in_array($cat, ['salaries', 'electricity', 'rent', 'transport', 'maintenance', 'other'], true)) {
             $query->where('category', $cat);
         }
@@ -67,11 +78,15 @@ final class ExpensesController
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'expense_date.required' => 'يرجى تحديد تاريخ المصروف',
+            'expense_date.date_format' => 'صيغة تاريخ المصروف غير صحيحة',
             'category.required' => 'يرجى اختيار بند المصروف',
+            'category.in' => 'بند المصروف غير صحيح',
             'description.required' => 'يرجى كتابة بيان المصروف',
+            'description.max' => 'بيان المصروف يجب ألا يتجاوز 255 حرفاً',
             'amount.required' => 'يرجى إدخال المبلغ',
             'amount.string' => 'المبلغ يجب أن يُرسل كنص رقمي دقيق',
             'amount.regex' => 'صيغة المبلغ غير صحيحة',
+            'notes.max' => 'الملاحظات يجب ألا تتجاوز 1000 حرف',
         ]);
 
         $amount = DecimalMath::money((string) $validated['amount']);
@@ -79,7 +94,7 @@ final class ExpensesController
             throw ValidationException::withMessages(['amount' => ['مبلغ المصروف يجب أن يكون أكبر من صفر']]);
         }
 
-        $expense = Expense::query()->create([
+        $expense = DB::transaction(static fn (): Expense => Expense::query()->create([
             'expense_number' => $sequences->next('expense', 'EXP', 6),
             'expense_date' => $validated['expense_date'],
             'category' => $validated['category'],
@@ -88,7 +103,7 @@ final class ExpensesController
             'status' => 'posted',
             'notes' => StringNormalizer::nullableTrim($validated['notes'] ?? null),
             'created_by' => (int) $request->user()?->id,
-        ]);
+        ]));
 
         return ApiResponse::created([
             'id' => $expense->id,
@@ -100,15 +115,20 @@ final class ExpensesController
 
     public function cancel(Expense $expense): JsonResponse
     {
-        if ($expense->status === 'cancelled') {
-            throw ValidationException::withMessages(['expense' => ['تم إلغاء هذا المصروف مسبقاً']]);
-        }
+        $updated = DB::transaction(static function () use ($expense): Expense {
+            $locked = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === 'cancelled') {
+                throw ValidationException::withMessages(['expense' => ['تم إلغاء هذا المصروف مسبقاً']]);
+            }
 
-        $expense->update(['status' => 'cancelled']);
+            $locked->update(['status' => 'cancelled']);
+
+            return $locked;
+        });
 
         return ApiResponse::success([
-            'id' => $expense->id,
-            'status' => $expense->status,
+            'id' => $updated->id,
+            'status' => $updated->status,
         ], 'تم إلغاء المصروف بنجاح');
     }
 }

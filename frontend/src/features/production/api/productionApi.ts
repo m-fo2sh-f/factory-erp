@@ -75,6 +75,11 @@ export async function createStockAdjustmentRequest(payload: {
   return res.data.data
 }
 
+export async function cancelStockAdjustmentRequest(id: number) {
+  const res = await apiClient.post<ApiEnvelope<StockAdjustment>>(`/stock-adjustments/${id}/cancel`)
+  return res.data.data
+}
+
 export async function fetchItemMovements(
   itemId: number,
   bucket?: 'normal' | 'damaged',

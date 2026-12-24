@@ -95,9 +95,20 @@ try {
 
     # 2. Compress (+ AES-256 encrypt when 7-Zip and ArchivePassword are set)
     $SevenZip = Find-7Zip
+    if (-not $SevenZip -and $ArchivePassword -ne "") {
+        throw "تم ضبط باسورد تشفير الباك أب لكن 7-Zip غير مثبت — تم إلغاء النسخ لتجنب رفع ملف غير مشفّر."
+    }
+
+    $envFile = Join-Path $AppRoot "backend\.env"
+    $filesToArchive = @("$WorkDir\*.sql")
+    if ($SevenZip -and $ArchivePassword -ne "" -and (Test-Path $envFile)) {
+        Copy-Item -Path $envFile -Destination (Join-Path $WorkDir "backend.env.bak") -Force
+        $filesToArchive += (Join-Path $WorkDir "backend.env.bak")
+    }
+
     if ($SevenZip) {
         $archivePath = Join-Path $DbOutDir "tantawi-db-$Timestamp.7z"
-        $zipArgs = @("a", "-t7z", "-mx=7", $archivePath, "$WorkDir\*.sql")
+        $zipArgs = @("a", "-t7z", "-mx=7", $archivePath) + $filesToArchive
         if ($ArchivePassword -ne "") {
             $zipArgs += "-p$ArchivePassword"
             $zipArgs += "-mhe=on" # Encrypt filenames too
@@ -107,34 +118,41 @@ try {
     } else {
         $archivePath = Join-Path $DbOutDir "tantawi-db-$Timestamp.zip"
         Compress-Archive -Path "$WorkDir\*.sql" -DestinationPath $archivePath -Force
+        Write-Log "تحذير: 7-Zip غير مثبت — تم إنشاء ملف ZIP غير مشفر."
     }
     Remove-Item -Path $WorkDir -Recurse -Force
     $sizeKB = [Math]::Round((Get-Item $archivePath).Length / 1KB, 1)
     Write-Log "تم إنشاء ملف الباك أب: $(Split-Path $archivePath -Leaf) ($sizeKB KB)"
 
-    # 3. Local retention (delete DB archives older than $KeepDays)
+    # 3. Local retention (always keep at least the latest 7 archives even if older than $KeepDays)
     $cutoff = (Get-Date).AddDays(-$KeepDays)
-    Get-ChildItem -Path $DbOutDir -File | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force
+    $allArchives = Get-ChildItem -Path $DbOutDir -File | Sort-Object LastWriteTime -Descending
+    $allArchives | Select-Object -Skip 7 | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force
 
     # 4. Upload encrypted DB + incremental photos to Google Drive via rclone
     $RcloneExe = Join-Path $AppRoot "runtime\rclone\rclone.exe"
-    if ($RcloneRemote -ne "" -and (Test-Path $RcloneExe)) {
-        Write-Log "جاري رفع الداتابيز إلى $RcloneRemote/db ..."
-        & $RcloneExe copy $archivePath "$RcloneRemote/db" --quiet
-        if ($LASTEXITCODE -eq 0) {
-            Write-Log "تم رفع الداتابيز على Google Drive بنجاح."
+    if ($RcloneRemote -ne "") {
+        if (-not (Test-Path $RcloneExe)) {
+            Write-Log "تحذير: RcloneRemote مضبوط لكن rclone.exe غير موجود في $RcloneExe — تم تخطي الرفع السحابي."
         } else {
-            Write-Log "تحذير: تعذر رفع الداتابيز على Google Drive (ربما لا يوجد إنترنت حالياً)."
-        }
-
-        $attachmentsDir = Join-Path $AppRoot "backend\storage\app\private"
-        if (Test-Path $attachmentsDir) {
-            Write-Log "جاري مزامنة الصور الجديدة فقط إلى $RcloneRemote/photos ..."
-            & $RcloneExe copy $attachmentsDir "$RcloneRemote/photos" --ignore-existing --quiet
+            Write-Log "جاري رفع الداتابيز إلى $RcloneRemote/db ..."
+            & $RcloneExe copy $archivePath "$RcloneRemote/db" --quiet
             if ($LASTEXITCODE -eq 0) {
-                Write-Log "تمت مزامنة الصور على Google Drive بنجاح."
+                Write-Log "تم رفع الداتابيز على Google Drive بنجاح."
             } else {
-                Write-Log "تحذير: تعذر مزامنة الصور على Google Drive."
+                Write-Log "تحذير: تعذر رفع الداتابيز على Google Drive (ربما لا يوجد إنترنت حالياً)."
+            }
+
+            $attachmentsDir = Join-Path $AppRoot "backend\storage\app\private"
+            if (Test-Path $attachmentsDir) {
+                $localPhotos = @(Get-ChildItem -Path $attachmentsDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" })
+                Write-Log "جاري مزامنة الصور الجديدة ($($localPhotos.Count) صورة محلية) إلى $RcloneRemote/photos ..."
+                & $RcloneExe copy $attachmentsDir "$RcloneRemote/photos" --ignore-existing --exclude ".gitignore" --quiet
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Log "تمت مزامنة الصور على Google Drive بنجاح."
+                } else {
+                    Write-Log "تحذير: تعذر مزامنة الصور على Google Drive (exit code $LASTEXITCODE)."
+                }
             }
         }
     }
@@ -145,8 +163,12 @@ try {
         if ($fileSizeMB -lt 48) {
             $caption = "باك أب مصنع الطنطاوي - $(Get-Date -Format 'dd/MM/yyyy HH:mm') ($sizeKB KB)"
             $uri = "https://api.telegram.org/bot$TelegramToken/sendDocument"
-            & curl.exe -s -S -F "chat_id=$TelegramChatId" -F "caption=$caption" -F "document=@$archivePath" $uri | Out-Null
-            Write-Log "تم إرسال نسخة الداتابيز إلى تليجرام."
+            & curl.exe -s -S --fail -F "chat_id=$TelegramChatId" -F "caption=$caption" -F "document=@$archivePath" $uri | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Log "تم إرسال نسخة الداتابيز إلى تليجرام."
+            } else {
+                Write-Log "تحذير: فشل إرسال نسخة الداتابيز إلى تليجرام (exit code $LASTEXITCODE)."
+            }
         } else {
             Write-Log "تحذير: حجم ملف الداتابيز تجاوز 48MB ولم يُرسل لتليجرام."
         }
@@ -155,6 +177,8 @@ try {
     Write-Log "انتهى النسخ الاحتياطي بنجاح."
 } catch {
     Write-Log "خطأ: $($_.Exception.Message)"
-    if (Test-Path $WorkDir) { Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue }
     exit 1
+} finally {
+    $env:MYSQL_PWD = ""
+    if (Test-Path $WorkDir) { Remove-Item -Path $WorkDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

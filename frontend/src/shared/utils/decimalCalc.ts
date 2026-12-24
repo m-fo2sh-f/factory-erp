@@ -60,6 +60,25 @@ export function mulDecimal(left: string, right: string, outputScale: number): st
   return formatScaledBigInt(isNegative && rounded !== 0n ? -rounded : rounded, outputScale)
 }
 
+export function divDecimal(left: string, right: string, outputScale: number): string {
+  if (!Number.isInteger(outputScale) || outputScale < 0 || outputScale > 12) {
+    throw new RangeError('outputScale must be an integer between 0 and 12')
+  }
+  const a = parseToScaledBigInt(left, 6) ?? 0n
+  const b = parseToScaledBigInt(right, 6) ?? 0n
+  if (b === 0n) {
+    return formatScaledBigInt(0n, outputScale)
+  }
+  const isNegative = (a < 0n) !== (b < 0n)
+  const absA = (a < 0n ? -a : a) * 10n ** BigInt(outputScale)
+  const absB = b < 0n ? -b : b
+  const quotient = absA / absB
+  const remainder = absA % absB
+  const rounded = remainder * 2n >= absB ? quotient + 1n : quotient
+
+  return formatScaledBigInt(isNegative && rounded !== 0n ? -rounded : rounded, outputScale)
+}
+
 export function sumDecimal(values: string[], scale: number): string {
   let total = 0n
   for (const val of values) {
