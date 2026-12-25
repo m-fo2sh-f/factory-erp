@@ -41,7 +41,9 @@ export function formatQtyForUnit(
     const scaled = BigInt(`${intPart}${fracPart.padEnd(3, '0').slice(0, 3)}`)
     const wholeBig = (scaled + 500n) / 1000n
     if (wholeBig === 0n) return `0 ${unitWord}`
-    const perDozen = BigInt(piecesPerUnit > 0 ? piecesPerUnit : 12)
+    // Finished items stored as individual pieces always convert to dozens at 12 pieces/dozen
+    // (items.pieces_per_unit is 1 for unit='piece').
+    const perDozen = 12n
     const dozens = wholeBig / perDozen
     const rem = wholeBig % perDozen
     if (dozens === 0n) return `${prefix}${wholeBig.toString()} قطعة`

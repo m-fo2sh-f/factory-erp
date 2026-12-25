@@ -17,6 +17,35 @@ interface ItemTableProps {
   onViewMovements: (item: CatalogItem) => void
 }
 
+function renderStockQty(item: CatalogItem, unitWord: string) {
+  if (item.type === 'finished') {
+    const formatted = formatQtyForUnit(
+      item.current_stock,
+      item.unit,
+      unitWord,
+      item.pieces_per_unit,
+      true,
+    )
+    const spaceIdx = formatted.indexOf(' ')
+    if (spaceIdx > 0) {
+      return (
+        <>
+          <span className="num-ltr font-bold text-slate-900">{formatted.slice(0, spaceIdx)}</span>{' '}
+          <span className="text-xs font-medium text-slate-600">{formatted.slice(spaceIdx + 1)}</span>
+        </>
+      )
+    }
+    return <span className="text-xs font-medium text-slate-600">{formatted}</span>
+  }
+
+  return (
+    <>
+      <span className="num-ltr font-bold text-slate-900">{formatQty(item.current_stock)}</span>{' '}
+      <span className="text-xs font-medium text-slate-600">{unitWord}</span>
+    </>
+  )
+}
+
 export function ItemTable({
   items,
   onEdit,
@@ -57,15 +86,7 @@ export function ItemTable({
               <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs">
                 <div>
                   <span className="text-slate-500">الرصيد الحالي:</span>
-                  <p className="text-sm font-bold text-slate-900">
-                    {item.type === 'finished' ? (
-                      formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, true)
-                    ) : (
-                      <>
-                        <span className="num-ltr">{formatQty(item.current_stock)}</span> {unitWord}
-                      </>
-                    )}
-                  </p>
+                  <p className="text-sm text-slate-900">{renderStockQty(item, unitWord)}</p>
                   {hasDamaged ? (
                     <p className="text-[11px] text-amber-800">
                       توالف:{' '}
@@ -179,15 +200,8 @@ export function ItemTable({
 
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-slate-900">
-                          {item.type === 'finished' ? (
-                            formatQtyForUnit(item.current_stock, item.unit, unitWord, item.pieces_per_unit, true)
-                          ) : (
-                            <>
-                              <span className="num-ltr">{formatQty(item.current_stock)}</span>{' '}
-                              <span className="text-xs font-medium text-slate-600">{unitWord}</span>
-                            </>
-                          )}
+                        <span className="inline-flex flex-wrap items-baseline gap-1">
+                          {renderStockQty(item, unitWord)}
                         </span>
                         {item.is_low_stock ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">

@@ -27,9 +27,11 @@ const ITEM_TYPE_OPTIONS = (Object.entries(ITEM_TYPE_LABELS) as [ItemType, string
   ([value, label]) => ({ value, label }),
 )
 
-const ITEM_UNIT_OPTIONS = (Object.entries(ITEM_UNIT_LABELS) as [ItemUnit, string][]).map(
-  ([value, label]) => ({ value, label }),
-)
+const ALLOWED_UNITS_BY_TYPE: Record<ItemType, ItemUnit[]> = {
+  fabric: ['kg'],
+  supply: ['piece', 'cone', 'pack', 'kg'],
+  finished: ['piece'],
+}
 
 export function ItemFormModal({
   defaultType,
@@ -40,6 +42,12 @@ export function ItemFormModal({
   const vm = useItemForm(defaultType, editingItem, onSaved)
   const unitWord = ITEM_SHORT_UNIT_LABELS[vm.unit]
   const isFinishedPiece = vm.type === 'finished' && vm.unit === 'piece'
+  const isFabricLocked = vm.type === 'fabric' && vm.unit === 'kg'
+  const allowedUnits = ALLOWED_UNITS_BY_TYPE[vm.type]
+  const unitOptions = allowedUnits.map((value) => ({
+    value,
+    label: ITEM_UNIT_LABELS[value],
+  }))
   const dozenSalePreview =
     isFinishedPiece && vm.defaultSalePrice.trim() !== '' && isNonNegativeMoney(vm.defaultSalePrice)
       ? mulDecimal(vm.defaultSalePrice.trim(), '12', 2)
@@ -88,7 +96,14 @@ export function ItemFormModal({
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium text-slate-800">وحدة التخزين</span>
                 <div className="flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800">
-                  بالقطعة (مع التحويل التلقائي للدستة في الفواتير والعرض)
+                  قطعة
+                </div>
+              </div>
+            ) : isFabricLocked ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-medium text-slate-800">وحدة التخزين</span>
+                <div className="flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800">
+                  كيلو
                 </div>
               </div>
             ) : (
@@ -99,12 +114,10 @@ export function ItemFormModal({
                   value={vm.unit}
                   disabled={vm.hasStock}
                   onChange={(val) => vm.setUnit(val as ItemUnit)}
-                  options={ITEM_UNIT_OPTIONS}
+                  options={unitOptions}
                 />
                 {vm.hasStock ? (
                   <FieldHint>لا يمكن تغيير النوع أو الوحدة لوجود رصيد فعلي للصنف بالمخزن</FieldHint>
-                ) : vm.unit === 'dozen' ? (
-                  <FieldHint>يدعم كسور الدستة مثل 7.5 أو 7.25، ويحسب 12 قطعة لكل دستة</FieldHint>
                 ) : null}
               </>
             )}

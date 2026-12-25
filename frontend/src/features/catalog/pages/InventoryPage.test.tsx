@@ -161,15 +161,22 @@ describe('InventoryPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة صنف' }))
     expect(screen.getByLabelText('نوع الصنف')).toHaveValue('fabric')
-    expect(screen.getByLabelText('وحدة القياس')).toHaveValue('kg')
+    expect(screen.getByText('وحدة التخزين')).toBeInTheDocument()
+    expect(screen.queryByLabelText('وحدة القياس')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/سعر البيع/)).not.toBeInTheDocument()
 
+    fireEvent.change(screen.getByLabelText('نوع الصنف'), { target: { value: 'supply' } })
+    const supplyUnitSelect = screen.getByLabelText('وحدة القياس')
+    expect(supplyUnitSelect).toHaveValue('piece')
+    expect(screen.queryByRole('option', { name: /دستة/ })).not.toBeInTheDocument()
+
     fireEvent.change(screen.getByLabelText('نوع الصنف'), { target: { value: 'finished' } })
-    expect(screen.getByText(/بالقطعة \(مع التحويل التلقائي للدستة/)).toBeInTheDocument()
+    expect(screen.getByText('وحدة التخزين')).toBeInTheDocument()
+    expect(screen.queryByLabelText('وحدة القياس')).not.toBeInTheDocument()
     expect(screen.getByLabelText(/سعر البيع/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('نوع الصنف'), { target: { value: 'fabric' } })
-    expect(screen.getByLabelText('وحدة القياس')).toHaveValue('kg')
+    expect(screen.queryByLabelText('وحدة القياس')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('اسم الصنف'), { target: { value: 'قماش ميلتون' } })
     fireEvent.change(screen.getByLabelText('سعر الشراء (كيلو)'), { target: { value: '122.50' } })
