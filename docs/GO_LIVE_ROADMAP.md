@@ -209,10 +209,11 @@ tantawi-usb/
    - في لوحة Tailscale، اضبط ACL يقصر الوصول لبورت `80`/`443` على موبايل صاحب المصنع فقط.
    - لتأمين شبكة Wi-Fi الداخلية (LAN)، إما قصر Caddy على `127.0.0.1` + واجهة Tailscale فقط، أو تفعيل شهادة محلية موثوقة (`caddy tls internal` وتثبيت شهادة الجذر على الموبايلات).
    - **Tailscale وحده يشفّر الاتصال عن بُعد عبر 4G ولا يشفّر HTTP داخل Wi-Fi المصنع المحلي.**
-5. **المراقبة الدورية والتحديثات (`Release-to-live`):**
-   - فعّل `scripts\monitor-tantawi.ps1` في Task Scheduler كل ساعة (`HEALTH_ALERT.txt` عند أي توقف للخدمات أو امتلاء القرص `< 10 GB` أو تأخر الباك أب `> 26 ساعة`).
-   - استخدم `scripts\release-to-live.ps1` لأي تحديث قادم (يأخذ باك أب، يحفظ نقطة رجوع، يزامن `backend`/`frontend`/`deploy`/`scripts` دون `.env`/`storage`، يطبّق Migrations، يتحقق من `/up` و`factories:reconcile`).
-   - للاسترجاع التجريبي الآمن: `restore-tantawi.ps1 -ArchivePath <file> -RestoreDbSuffix "_drill"`. الكتابة فوق الإنتاج تتطلب `-OverwriteProduction -ConfirmPhrase "RESTORE-PRODUCTION"` صراحةً.
+5. **المراقبة الدورية والتحديثات الذرية (`Release-to-live` — Loop 4 / v1.3.0):**
+   - فعّل `scripts\monitor-tantawi.ps1` في Task Scheduler كل ساعة (`register-monitor-task.ps1` كـ Admin). يفحص: `MAINTENANCE.flag`، الخدمات، HTTP، مطابقة `RELEASE.json == VERSION`، القرص `< 10 GB`، الباك أب المشفر (داتابيز + أرشيف صور مشفر `tantawi-photos-*.7z`)، التحقق البعيد Size/MD5 على Google Drive (بدون `--ignore-existing`)، وحداثة اختبار الاسترجاع الدوري (`restore-drill-status.json <= 14 يوم`). يدعم تنبيهاً نشطاً عبر Telegram أو `$AlertWebhookUrl`.
+   - استخدم `scripts\release-to-live.ps1` لأي تحديث قادم: يأخذ باك أب مشفراً أولاً، يحفظ نقطة رجوع كاملة (شاملة `VERSION` و`RELEASE.json` وبيانات الأرشيف القبلي)، يجهّز `Staging` ويتحقق من بصمات `SHA-256` قبل إيقاف الخدمات، ثم يفتح `MAINTENANCE.flag` ويبدّل الملفات. عند أي فشل في المزامنة أو `health`/`reconcile` يتراجع تلقائياً للكود و`VERSION` و`RELEASE.json`. وإذا بدأت `migrations` ثم فشلت، يبقي الخدمات متوقفة و`MAINTENANCE.flag` نشطاً (أو يستعيد DB من الأرشيف القبلي فقط إذا مرّرت `-AutoRestoreDbOnMigrationFailure`).
+   - للاسترجاع التجريبي الآمن (الذي يحدّث `restore-drill-status.json`): `restore-tantawi.ps1 -ArchivePath <db.7z> [-PhotosArchivePath <photos.7z>] -RestoreDbSuffix "_drill"`. الكتابة فوق الإنتاج تتطلب `-OverwriteProduction -ConfirmPhrase "RESTORE-PRODUCTION"` ولا تعيد تشغيل الخدمات مطلقاً إذا فشل أي مصنع أو أرشيف صور.
+   - `harden-security-admin.ps1` يولّد قالب SQL فقط عند تمرير `-PlanOutputDir` ويرفض `-Apply` صراحةً (`exit 2`) منعاً لقفل النظام عن بُعد قبل تعبئة كلمات المرور من خزنة المالك.
 
 ### ثالثاً: تثبيت IP اللابتوب من الراوتر (DHCP Reservation) (5 دقائق)
 > ده اللي بيمنع لينك الموبايل يتغير كل ما الكهربا تقطع والراوتر يشتغل تاني!

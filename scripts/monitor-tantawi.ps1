@@ -1,17 +1,34 @@
-﻿# Al-Tantawy Factory ERP — Comprehensive Health, Disk, Backup, Encryption & Remote Monitor
+﻿# Al-Tantawy Factory ERP — Strict Health, Version Match, Backup, Photos, Restore Drill & Active Alert Monitor
 param(
-    [string]$BackupRoot     = "C:\TantawiBackups",
-    [string]$LiveRoot       = "C:\tantawi",
-    [int]$MinFreeDiskGB     = 10,
-    [int]$MaxBackupAgeHours = 26
+    [string]$BackupRoot           = "C:\TantawiBackups",
+    [string]$LiveRoot             = "C:\tantawi",
+    [string]$ConfigFile           = "C:\tantawi\scripts\backup-config.ps1",
+    [string[]]$ServiceNames       = @("MariaDB", "TantawiPHP", "TantawiWeb"),
+    [string[]]$HealthUrls         = @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories"),
+    [int]$MinFreeDiskGB           = 10,
+    [int]$MaxBackupAgeHours       = 26,
+    [int]$MaxRestoreDrillAgeDays  = 14
 )
 
 $ErrorActionPreference = "Stop"
+
+$TelegramToken   = ""
+$TelegramChatId  = ""
+$AlertWebhookUrl = ""
+if (Test-Path $ConfigFile) {
+    . $ConfigFile
+}
+
 $AlertFile = Join-Path $BackupRoot "HEALTH_ALERT.txt"
 $issues = @()
 
-# 1. Services
-foreach ($svcName in @("MariaDB", "TantawiPHP", "TantawiWeb")) {
+# 1. Maintenance flag check
+if (Test-Path (Join-Path $LiveRoot "MAINTENANCE.flag")) {
+    $issues += "النظام في وضع صيانة أو تعثر آخر إطلاق/استرجاع (ملف MAINTENANCE.flag موجود)."
+}
+
+# 2. Services
+foreach ($svcName in $ServiceNames) {
     $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
     if (-not $svc) {
         $issues += "الخدمة $svcName غير مثبتة."
@@ -20,8 +37,8 @@ foreach ($svcName in @("MariaDB", "TantawiPHP", "TantawiWeb")) {
     }
 }
 
-# 2. HTTP Health
-foreach ($url in @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories")) {
+# 3. HTTP Health
+foreach ($url in $HealthUrls) {
     try {
         $res = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 8
         if ($res.StatusCode -ne 200) { $issues += "الرابط $url أرجع كود HTTP $($res.StatusCode)." }
@@ -30,12 +47,31 @@ foreach ($url in @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories")) 
     }
 }
 
-# 3. Release manifest presence
-if (-not (Test-Path (Join-Path $LiveRoot "RELEASE.json"))) {
+# 4. RELEASE.json validity, health_ok/reconcile_ok, AND exact match with VERSION
+$releaseFile = Join-Path $LiveRoot "RELEASE.json"
+$versionFile = Join-Path $LiveRoot "VERSION"
+if (-not (Test-Path $releaseFile)) {
     $issues += "ملف RELEASE.json غير موجود — لم يكتمل آخر إطلاق رسمي للنظام."
+} else {
+    try {
+        $rel = Get-Content -Path $releaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $rel.health_ok -or -not $rel.reconcile_ok) {
+            $issues += "ملف RELEASE.json لا يؤكد نجاح health_ok و reconcile_ok."
+        }
+        if (Test-Path $versionFile) {
+            $liveVer = (Get-Content -Path $versionFile -Raw -Encoding UTF8).Trim()
+            if ([string]$rel.version -ne $liveVer) {
+                $issues += "عدم تطابق الإصدار: RELEASE.json ($($rel.version)) != VERSION ($liveVer)."
+            }
+        } else {
+            $issues += "ملف VERSION مفقود في $LiveRoot."
+        }
+    } catch {
+        $issues += "ملف RELEASE.json تالف أو غير قابل للقراءة."
+    }
 }
 
-# 4. Free disk
+# 5. Free disk
 $drive = Get-PSDrive -Name C -ErrorAction SilentlyContinue
 if ($drive) {
     $freeGB = [Math]::Round($drive.Free / 1GB, 2)
@@ -44,22 +80,41 @@ if ($drive) {
     }
 }
 
-# 5. Backup freshness, encryption, integrity, password policy, AND remote upload flags
+# 6. Backup freshness, encryption, integrity, encrypted photos, password policy, AND verified remote flags
 $statusFile = Join-Path $BackupRoot "backup-status.json"
 if (-not (Test-Path $statusFile)) {
     $issues += "ملف حالة النسخ الاحتياطي backup-status.json غير موجود."
 } else {
     $st = Get-Content -Path $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not $st.overall_ok) { $issues += "آخر عملية نسخ احتياطي غير مكتملة أو لم تجتز السياسة (راجع BACKUP_ALERT.txt)." }
-    if (-not $st.encrypted_ok) { $issues += "آخر نسخة احتياطية غير مشفّرة." }
-    if (-not $st.integrity_ok) { $issues += "آخر نسخة احتياطية لم تجتز اختبار السلامة (7z t)." }
+    if (-not $st.encrypted_ok) { $issues += "آخر نسخة داتابيز غير مشفّرة." }
+    if (-not $st.integrity_ok) { $issues += "آخر نسخة داتابيز لم تجتز اختبار السلامة (7z t)." }
+    if (-not $st.photos_encrypted_ok -or -not $st.photos_integrity_ok) {
+        $issues += "أرشيف الصور المشفر غير مكتمل أو لم يجتز اختبار السلامة (7z t)."
+    }
     if (-not $st.password_policy_ok) { $issues += "كلمة مرور تشفير الباك أب أقل من 12 حرفاً — يلزم تدويرها." }
-    if ($st.rclone_configured -and (-not $st.rclone_db_ok -or -not $st.rclone_photos_ok)) {
-        $issues += "آخر رفع سحابي على Google Drive غير مكتمل."
+    if ($st.rclone_configured -and (-not $st.rclone_db_ok -or -not $st.rclone_db_verified -or -not $st.rclone_photos_ok -or -not $st.rclone_photos_verified)) {
+        $issues += "آخر رفع سحابي على Google Drive غير مكتمل أو لم يجتز تحقق الحجم/MD5."
     }
     $ageHours = ((Get-Date) - [DateTime]::Parse($st.timestamp)).TotalHours
     if ($ageHours -gt $MaxBackupAgeHours) {
         $issues += ("آخر نسخة احتياطية قديمة ({0:N1} ساعة > {1} ساعة)." -f $ageHours, $MaxBackupAgeHours)
+    }
+}
+
+# 7. Periodic restore drill freshness
+$drillFile = Join-Path $BackupRoot "restore-drill-status.json"
+if (-not (Test-Path $drillFile)) {
+    $issues += "لا يوجد سجل اختبار استرجاع دوري (restore-drill-status.json مفقود)."
+} else {
+    $dr = Get-Content -Path $drillFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $dr.all_ok) {
+        $issues += "آخر اختبار استرجاع دوري فاشل."
+    } else {
+        $drillAgeDays = ((Get-Date) - [DateTime]::Parse($dr.timestamp)).TotalDays
+        if ($drillAgeDays -gt $MaxRestoreDrillAgeDays) {
+            $issues += ("آخر اختبار استرجاع دوري قديم ({0:N1} يوم > {1} يوم)." -f $drillAgeDays, $MaxRestoreDrillAgeDays)
+        }
     }
 }
 
@@ -69,12 +124,38 @@ if ($issues.Count -gt 0) {
         "الوقت: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
         "المشاكل المكتشفة:"
     ) + ($issues | ForEach-Object { "- $_" })
+    $alertText = $lines -join "`n"
     New-Item -ItemType Directory -Force -Path $BackupRoot | Out-Null
-    $lines | Set-Content -Path $AlertFile -Encoding UTF8
-    Write-Host ($lines -join "`n") -ForegroundColor Red
+
+    # Active alert delivery via configured Telegram and/or Webhook channels
+    $deliveryNotes = @()
+    if ($TelegramToken -ne "" -and $TelegramChatId -ne "") {
+        try {
+            $tgUri = "https://api.telegram.org/bot$TelegramToken/sendMessage"
+            Invoke-RestMethod -Method Post -Uri $tgUri -Body @{ chat_id = $TelegramChatId; text = $alertText } -TimeoutSec 10 | Out-Null
+            $deliveryNotes += "telegram=sent"
+        } catch {
+            $deliveryNotes += "telegram=failed:$($_.Exception.Message)"
+        }
+    }
+    if ($AlertWebhookUrl -ne "") {
+        try {
+            $body = @{ text = $alertText; source = "tantawi-monitor"; issues = $issues } | ConvertTo-Json -Depth 3
+            Invoke-RestMethod -Method Post -Uri $AlertWebhookUrl -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 10 | Out-Null
+            $deliveryNotes += "webhook=sent"
+        } catch {
+            $deliveryNotes += "webhook=failed:$($_.Exception.Message)"
+        }
+    }
+    if ($deliveryNotes.Count -eq 0) {
+        $deliveryNotes += "active_channel=unconfigured"
+    }
+
+    ($lines + @("حالة الإرسال النشط: $($deliveryNotes -join ', ')")) | Set-Content -Path $AlertFile -Encoding UTF8
+    Write-Host ($alertText + "`nحالة الإرسال النشط: $($deliveryNotes -join ', ')") -ForegroundColor Red
     exit 1
 }
 
 if (Test-Path $AlertFile) { Remove-Item -Path $AlertFile -Force -ErrorAction SilentlyContinue }
-Write-Host "HEALTH_OK: Services, HTTP, RELEASE.json, Disk, Backup, Encryption, Integrity, and Remote all healthy." -ForegroundColor Green
+Write-Host "HEALTH_OK: Services, HTTP, RELEASE.json==VERSION, Disk, Backup, Encrypted Photos, Remote Verify, and Restore Drill all healthy." -ForegroundColor Green
 exit 0

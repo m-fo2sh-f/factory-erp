@@ -13,9 +13,15 @@ $KeepDays             = 30
 # مثال: "drive:TantawiBackups" — اتركه فارغاً لتعطيل الرفع السحابي مؤقتاً
 $RcloneRemote         = ""
 
-# Telegram Bot (اختياري — لإرسال نسخة الداتابيز المشفّرة يومياً للتطمين)
+# Telegram Bot (اختياري — لإرسال نسخة الداتابيز المشفّرة يومياً + تنبيهات المراقبة)
 $TelegramToken        = ""
 $TelegramChatId       = ""
 
-# اجعلها $true في الإنتاج حتى يفشل السكريبت صراحةً إذا تعذر التشفير أو الرفع السحابي
+# Webhook لتنبيهات المراقبة الفعلية (اختياري — مثل Slack/Discord/ntfy/Make)
+$AlertWebhookUrl      = ""
+
+# أقصى عمر مقبول لاختبار الاسترجاع الدوري restore-drill (بالأيام)
+$MaxRestoreDrillAgeDays = 14
+
+# اجعلها $true في الإنتاج حتى يفشل السكريبت صراحةً إذا تعذر التشفير أو الرفع السحابي والتحقق من الصور
 $RequireRemoteSuccess = $true
