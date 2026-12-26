@@ -53,7 +53,10 @@ final class UpdatePartyAction
                             'opening_balance' => ['تعديل رصيد أول المدة مسموح لصاحب المصنع فقط'],
                         ]);
                     }
-                    $this->openingManager->replaceBeforeTransactions($locked, $newOpening, $userId);
+                    $openingDate = isset($data['opening_balance_date']) && trim((string) $data['opening_balance_date']) !== ''
+                        ? trim((string) $data['opening_balance_date'])
+                        : null;
+                    $this->openingManager->replaceBeforeTransactions($locked, $newOpening, $userId, $openingDate);
                 }
             }
 

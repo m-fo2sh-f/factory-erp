@@ -246,9 +246,24 @@ final class CreateReturnAction
                                 "items.{$idx}.original_lot_id" => ['الدفعة المحددة غير موجودة أو لا تخص هذا المورد أو لا تطابق الصنف'],
                             ]);
                         }
-                        if ($lot->source_type !== 'purchase') {
+                        if ($lot->source_type !== 'purchase' || $lot->source_id === null) {
                             throw ValidationException::withMessages([
-                                "items.{$idx}.original_lot_id" => ['مرتجع الشراء التاريخي يقبل دفعات الشراء فقط (source_type=purchase)'],
+                                "items.{$idx}.original_lot_id" => ['مرتجع الشراء التاريخي يقبل دفعات الشراء الموثقة فقط (source_type=purchase مع سطر شراء أصلي)'],
+                            ]);
+                        }
+                        $sourcePurchaseLine = PurchaseInvoiceItem::query()->whereKey($lot->source_id)->first();
+                        $sourcePurchaseInv = $sourcePurchaseLine !== null
+                            ? PurchaseInvoice::query()->whereKey($sourcePurchaseLine->purchase_invoice_id)->first()
+                            : null;
+                        if (
+                            $sourcePurchaseLine === null
+                            || $sourcePurchaseInv === null
+                            || $sourcePurchaseInv->status !== 'posted'
+                            || (int) $sourcePurchaseInv->party_id !== $partyId
+                            || (int) $sourcePurchaseLine->item_id !== $item->id
+                        ) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.original_lot_id" => ['سطر الشراء المرتبط بهذه الدفعة غير موجود أو ملغي أو لا يخص هذا المورد'],
                             ]);
                         }
                         if ($returnDate < $lot->received_date->format('Y-m-d')) {
@@ -318,7 +333,7 @@ final class CreateReturnAction
                         (string) $origSalesInvoice->subtotal,
                         (string) $origSalesInvoice->discount,
                     );
-                    $unitPrice = $this->resolveUnitPrice($line, $derivedPrice, $overrideReason, $idx, $actorRole);
+                    $unitPrice = $this->resolveUnitPrice($line, $derivedPrice, $qty, $overrideReason, $idx, $actorRole);
 
                     // Exact allocation-by-allocation COGS reversal across multi-price lots (never flat average!)
                     if ($origLine->stock_bucket === 'damaged') {
@@ -330,16 +345,15 @@ final class CreateReturnAction
                             $salesLotRemainingByLine[$salesLineId] = $this->loadRemainingSalesLineAllocations($salesLineId);
                         }
                         $allocated = $this->consumeSalesLineAllocations($salesLotRemainingByLine[$salesLineId], $qty);
-                        if ($allocated['consumed'] !== []) {
-                            $returnCostAllocations = $allocated['consumed'];
-                            $cogsAmount = $allocated['total_cost'];
-                            $unitCost = DecimalMath::costPerUnit($cogsAmount, $qty);
-                            $costSource = 'original_allocation';
-                        } else {
+                        if (DecimalMath::isPositive($allocated['unallocated_qty']) || $allocated['consumed'] === []) {
                             throw ValidationException::withMessages([
-                                "items.{$idx}.sales_invoice_item_id" => ['تعذر إيجاد تخصيصات التكلفة الأصلية المتبقية لسطر البيع — لا يمكن عكس COGS بتقدير صامت'],
+                                "items.{$idx}.sales_invoice_item_id" => ["تخصيصات التكلفة الأصلية المتبقية لا تغطي كامل الكمية المطلوبة ({$qty}؛ ناقص {$allocated['unallocated_qty']}) — لا يمكن عكس COGS ناقصاً أو بتقدير صامت"],
                             ]);
                         }
+                        $returnCostAllocations = $allocated['consumed'];
+                        $cogsAmount = $allocated['total_cost'];
+                        $unitCost = DecimalMath::costPerUnit($cogsAmount, $qty);
+                        $costSource = 'original_allocation';
                     }
                 } else {
                     // purchase_return linked to original purchase invoice & exact supplier lot
@@ -409,7 +423,7 @@ final class CreateReturnAction
                         (string) $origPurchaseInvoice->subtotal,
                         (string) $origPurchaseInvoice->discount,
                     );
-                    $unitPrice = $this->resolveUnitPrice($line, $derivedPrice, $overrideReason, $idx, $actorRole);
+                    $unitPrice = $this->resolveUnitPrice($line, $derivedPrice, $qty, $overrideReason, $idx, $actorRole);
                 }
 
                 $lineSub = DecimalMath::mulMoney($qty, $unitPrice);
@@ -654,7 +668,7 @@ final class CreateReturnAction
 
     /**
      * @param  list<array{stock_lot_id: int, remaining: string, unit_cost: string}>  $pool
-     * @return array{total_cost: string, consumed: list<array{stock_lot_id: int, quantity: string, unit_cost: string}>}
+     * @return array{total_cost: string, unallocated_qty: string, consumed: list<array{stock_lot_id: int, quantity: string, unit_cost: string}>}
      */
     private function consumeSalesLineAllocations(array &$pool, string $qty): array
     {
@@ -683,6 +697,7 @@ final class CreateReturnAction
 
         return [
             'total_cost' => $costParts !== [] ? DecimalMath::sum($costParts, DecimalMath::MONEY_SCALE) : '0.00',
+            'unallocated_qty' => $left,
             'consumed' => $consumed,
         ];
     }
@@ -712,6 +727,7 @@ final class CreateReturnAction
     private function resolveUnitPrice(
         array $line,
         string $derivedPrice,
+        string $qty,
         ?string $overrideReason,
         int $idx,
         string $actorRole,
@@ -721,10 +737,12 @@ final class CreateReturnAction
         }
 
         $submitted = DecimalMath::money((string) $line['unit_price']);
-        $diff = DecimalMath::subMoney($submitted, $derivedPrice);
-        $absDiff = ltrim($diff, '-');
+        // Total-line tolerance (max 0.01 EGP across the entire line, NEVER per-unit × qty!)
+        $submittedLine = DecimalMath::mulMoney($submitted, $qty);
+        $derivedLine = DecimalMath::mulMoney($derivedPrice, $qty);
+        $absLineDiff = ltrim(DecimalMath::subMoney($submittedLine, $derivedLine), '-');
 
-        if (DecimalMath::lte($absDiff, '0.02')) {
+        if (DecimalMath::lte($absLineDiff, '0.01')) {
             return $submitted;
         }
 

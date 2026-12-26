@@ -25,6 +25,8 @@ final class SalesInvoiceResource extends JsonResource
         $previousBalance = DecimalMath::money((string) $this->previous_balance_snapshot);
         $remaining = DecimalMath::subMoney($totalAmount, $paidAmount);
 
+        $isOwner = $request->user()?->role === 'owner';
+
         return [
             'id' => $this->id,
             'invoice_number' => $this->invoice_number,
@@ -40,21 +42,27 @@ final class SalesInvoiceResource extends JsonResource
             'remaining_amount' => $remaining,
             'previous_balance_snapshot' => $previousBalance,
             'total_with_previous' => DecimalMath::addMoney($previousBalance, $remaining),
-            'total_cogs' => DecimalMath::money((string) $this->total_cogs),
+            'total_cogs' => $this->when($isOwner, DecimalMath::money((string) $this->total_cogs)),
             'status' => $this->status,
             'notes' => $this->notes,
             'items' => $this->whenLoaded('items', fn () => $this->items->map(
-                static fn (SalesInvoiceItem $line): array => [
-                    'id' => $line->id,
-                    'item_id' => $line->item_id,
-                    'item_name' => $line->relationLoaded('item') ? $line->item->name : null,
-                    'item_unit' => $line->relationLoaded('item') ? $line->item->unit : null,
-                    'stock_bucket' => $line->stock_bucket,
-                    'quantity' => DecimalMath::qty((string) $line->quantity),
-                    'unit_price' => DecimalMath::money((string) $line->unit_price),
-                    'subtotal' => DecimalMath::money((string) $line->subtotal),
-                    'cogs_amount' => DecimalMath::money((string) $line->cogs_amount),
-                ],
+                static function (SalesInvoiceItem $line) use ($isOwner): array {
+                    $row = [
+                        'id' => $line->id,
+                        'item_id' => $line->item_id,
+                        'item_name' => $line->relationLoaded('item') ? $line->item->name : null,
+                        'item_unit' => $line->relationLoaded('item') ? $line->item->unit : null,
+                        'stock_bucket' => $line->stock_bucket,
+                        'quantity' => DecimalMath::qty((string) $line->quantity),
+                        'unit_price' => DecimalMath::money((string) $line->unit_price),
+                        'subtotal' => DecimalMath::money((string) $line->subtotal),
+                    ];
+                    if ($isOwner) {
+                        $row['cogs_amount'] = DecimalMath::money((string) $line->cogs_amount);
+                    }
+
+                    return $row;
+                },
             )->values()),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

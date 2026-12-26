@@ -178,6 +178,7 @@ final class IssueStockLotService implements StockLotIssuerInterface
         int $referenceId,
         int $createdBy,
         ?string $notes = null,
+        bool $requireAllocations = false,
     ): void {
         DB::transaction(function () use (
             $itemId,
@@ -187,10 +188,11 @@ final class IssueStockLotService implements StockLotIssuerInterface
             $referenceId,
             $createdBy,
             $notes,
+            $requireAllocations,
         ): void {
             /** @var Item $item */
             $item = Item::query()->where('id', $itemId)->lockForUpdate()->firstOrFail();
-            $restored = $this->allocator->restore($item->id, $allocatableType, $allocatableId);
+            $restored = $this->allocator->restore($item->id, $allocatableType, $allocatableId, $requireAllocations);
 
             $runningStock = (string) $item->current_stock;
             foreach ($restored as $entry) {

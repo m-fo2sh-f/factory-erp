@@ -11,6 +11,7 @@ use App\Modules\Payments\Models\Payment;
 use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Modules\Settings\Models\FactorySetting;
 use App\Support\Audit\AuditLogger;
 use App\Support\Http\ApiResponse;
 use App\Support\Text\StringNormalizer;
@@ -171,7 +172,9 @@ final class AttachmentsController
         try {
             $userId = (int) $request->user()?->id;
             $attachment = DB::transaction(static function () use ($modelClass, $attachableType, $attachableId, $storedPath, $safeName, $mimeType, $finalSize, $validated, $userId): Attachment {
-                // Lock parent document so concurrent uploads cannot bypass the 20-file / 500MB quota!
+                // Lock factory_settings row as a per-factory mutex so concurrent uploads to different docs cannot exceed 500MB!
+                FactorySetting::query()->orderBy('id')->lockForUpdate()->first();
+                // Lock parent document so concurrent uploads cannot exceed 20 files per document!
                 $modelClass::query()->whereKey($attachableId)->lockForUpdate()->firstOrFail();
 
                 $recordCount = Attachment::query()
@@ -298,6 +301,25 @@ final class AttachmentsController
 
         if ($src === false) {
             return null;
+        }
+
+        // Preserve phone camera EXIF orientation BEFORE re-encoding strips all metadata!
+        if ($imageType === IMAGETYPE_JPEG && function_exists('exif_read_data') && function_exists('imagerotate')) {
+            $exif = @exif_read_data($path);
+            $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+            $angle = match ($orientation) {
+                3 => 180,
+                6 => -90,
+                8 => 90,
+                default => 0,
+            };
+            if ($angle !== 0) {
+                $rotated = @imagerotate($src, $angle, 0);
+                if ($rotated !== false) {
+                    imagedestroy($src);
+                    $src = $rotated;
+                }
+            }
         }
 
         ob_start();

@@ -65,6 +65,9 @@ final class AuthUsersController
         $validated = $request->validate([
             'role' => ['nullable', 'string', Rule::in(['owner', 'operator'])],
             'is_active' => ['nullable', 'boolean'],
+            'password' => ['nullable', 'string', 'min:10', 'max:128'],
+        ], [
+            'password.min' => 'كلمة المرور يجب أن تكون 10 أحرف على الأقل',
         ]);
 
         $updated = DB::transaction(static function () use ($validated, $user, $request): User {
@@ -77,8 +80,11 @@ final class AuthUsersController
                 ->get();
 
             $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $nextRole = $validated['role'] ?? $locked->role;
-            $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $locked->is_active;
+            $nextRole = (isset($validated['role']) && $validated['role'] !== null) ? $validated['role'] : $locked->role;
+            // Explicitly ignore null is_active so callers omitting/nulling it NEVER deactivate a user!
+            $nextActive = array_key_exists('is_active', $validated) && $validated['is_active'] !== null
+                ? (bool) $validated['is_active']
+                : (bool) $locked->is_active;
 
             if ($locked->role === 'owner' && ($nextRole !== 'owner' || ! $nextActive)) {
                 $otherOwners = $owners->filter(static fn (User $o): bool => $o->id !== $locked->id)->count();
@@ -90,18 +96,27 @@ final class AuthUsersController
             }
 
             $before = ['role' => $locked->role, 'is_active' => $locked->is_active];
-            $locked->update(['role' => $nextRole, 'is_active' => $nextActive]);
-            if (! $nextActive) {
+            $updatePayload = ['role' => $nextRole, 'is_active' => $nextActive];
+            $resetPassword = isset($validated['password']) && is_string($validated['password']) && $validated['password'] !== '';
+            if ($resetPassword) {
+                $updatePayload['password'] = Hash::make($validated['password']);
+            }
+            $locked->update($updatePayload);
+            if (! $nextActive || $resetPassword) {
                 $locked->tokens()->delete();
             }
 
             AuditLogger::log(
-                action: 'user.updated',
+                action: $resetPassword ? 'user.password_reset' : 'user.updated',
                 entityType: 'user',
                 entityId: $locked->id,
                 userId: (int) $request->user()?->id,
                 before: $before,
-                after: ['role' => $locked->role, 'is_active' => $locked->is_active],
+                after: [
+                    'role' => $locked->role,
+                    'is_active' => $locked->is_active,
+                    'password_reset' => $resetPassword,
+                ],
             );
 
             return $locked->refresh();

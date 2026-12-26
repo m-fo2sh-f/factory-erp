@@ -53,6 +53,10 @@ return new class extends Migration
             foreach ([
                 ['users', 'chk_users_role_valid'],
                 ['parties', 'chk_parties_type_valid'],
+                ['items', 'chk_items_current_stock_nonneg'],
+                ['items', 'chk_items_damaged_stock_nonneg'],
+                ['stock_lots', 'chk_stock_lots_bounds'],
+                ['damaged_stock_lots', 'chk_damaged_lots_bounds'],
             ] as [$table, $name]) {
                 $exists = DB::selectOne(
                     'SELECT COUNT(*) AS cnt FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',

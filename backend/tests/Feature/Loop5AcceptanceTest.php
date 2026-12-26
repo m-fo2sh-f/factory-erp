@@ -222,10 +222,11 @@ final class Loop5AcceptanceTest extends TestCase
             '--factory' => 'factory_1', '--return-number' => 'SRT-REP-01', '--unit-cost' => '12.50', '--reason' => 'سبب موثق طويل للاختبار', '--backup-confirmed' => true, '--apply' => true,
         ]));
 
-        // Second apply MUST fail idempotently
-        $this->assertSame(1, Artisan::call('returns:repair-legacy-cogs', [
-            '--factory' => 'factory_1', '--return-number' => 'SRT-REP-01', '--unit-cost' => '12.50', '--reason' => 'سبب موثق طويل للاختبار', '--backup-confirmed' => true, '--apply' => true,
+        // Second apply MUST be idempotent (exit 0 without mutating cost/audit again)
+        $this->assertSame(0, Artisan::call('returns:repair-legacy-cogs', [
+            '--factory' => 'factory_1', '--return-number' => 'SRT-REP-01', '--unit-cost' => '15.00', '--reason' => 'سبب موثق طويل للاختبار', '--backup-confirmed' => true, '--apply' => true,
         ]));
+        $this->assertSame('12.5000', (string) $line->fresh()->unit_cost);
 
         // Soft-deleted attachment purge command
         Storage::fake('local');

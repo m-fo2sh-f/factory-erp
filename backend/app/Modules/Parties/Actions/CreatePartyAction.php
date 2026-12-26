@@ -36,8 +36,24 @@ final class CreatePartyAction
             : null;
 
         return DB::transaction(function () use ($data, $openingBalance, $type, $supplierCategory, $userId): Party {
+            $cleanName = trim($data['name']);
+            $openingDate = isset($data['opening_balance_date']) && trim((string) $data['opening_balance_date']) !== ''
+                ? trim((string) $data['opening_balance_date'])
+                : null;
+
+            $duplicate = Party::query()
+                ->where('type', $type)
+                ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($cleanName)])
+                ->lockForUpdate()
+                ->exists();
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'name' => ['يوجد حساب مسجل مسبقاً بنفس الاسم والنوع — استخدم البحث بدلاً من تكرار الحساب'],
+                ]);
+            }
+
             $party = Party::query()->create([
-                'name' => trim($data['name']),
+                'name' => $cleanName,
                 'phone' => StringNormalizer::nullableTrim($data['phone'] ?? null),
                 'address' => StringNormalizer::nullableTrim($data['address'] ?? null),
                 'type' => $type,
@@ -48,18 +64,21 @@ final class CreatePartyAction
                 'is_active' => $data['is_active'] ?? true,
             ]);
 
-            $this->openingManager->recordInitial($party->id, $openingBalance, $userId);
+            $this->openingManager->recordInitial($party->id, $openingBalance, $userId, $openingDate);
 
-            if (! DecimalMath::isZero($openingBalance)) {
-                AuditLogger::log(
-                    action: 'party.opening_balance_created',
-                    entityType: 'party',
-                    entityId: $party->id,
-                    userId: $userId,
-                    reason: 'رصيد أول المدة عند إنشاء الحساب',
-                    after: ['opening_balance' => $openingBalance, 'type' => $type],
-                );
-            }
+            AuditLogger::log(
+                action: DecimalMath::isZero($openingBalance) ? 'party.created' : 'party.opening_balance_created',
+                entityType: 'party',
+                entityId: $party->id,
+                userId: $userId,
+                reason: DecimalMath::isZero($openingBalance) ? 'إنشاء حساب جديد' : 'رصيد أول المدة عند إنشاء الحساب',
+                after: [
+                    'name' => $cleanName,
+                    'opening_balance' => $openingBalance,
+                    'opening_balance_date' => $openingDate,
+                    'type' => $type,
+                ],
+            );
 
             return $party->refresh();
         });

@@ -19,6 +19,7 @@ final class PartyValidation
             'address' => ['nullable', 'string', 'max:255'],
             'supplier_category' => ['nullable', 'string', Rule::in(['fabric', 'supplies', 'general'])],
             'opening_balance' => ['nullable', 'string', 'regex:/^-?\d{1,10}(?:\.\d{1,2})?$/'],
+            'opening_balance_date' => ['nullable', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'is_active' => ['nullable', 'boolean'],
         ];

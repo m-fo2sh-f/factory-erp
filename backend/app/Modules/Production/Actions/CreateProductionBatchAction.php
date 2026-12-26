@@ -136,7 +136,13 @@ final class CreateProductionBatchAction
                 : $producedQty;
             $packagingDefaults = $finishedItem->packagingDefaults()->with('supplyItem:id,name,is_active')->get();
             $missingPackaging = [];
+            $inactivePackaging = [];
             foreach ($packagingDefaults as $pkg) {
+                if ($pkg->supplyItem !== null && ! $pkg->supplyItem->is_active && DecimalMath::isPositive((string) $pkg->qty_per_piece)) {
+                    $inactivePackaging[] = $pkg->supplyItem->name;
+
+                    continue;
+                }
                 if ($pkg->supplyItem !== null && $pkg->supplyItem->is_active && DecimalMath::isPositive((string) $pkg->qty_per_piece)) {
                     $requiredQty = DecimalMath::mul($piecesProduced, (string) $pkg->qty_per_piece, DecimalMath::QTY_SCALE);
                     $actualQty = $qtyByMaterialId[(int) $pkg->supply_item_id] ?? '0.000';
@@ -144,6 +150,15 @@ final class CreateProductionBatchAction
                         $missingPackaging[] = "{$pkg->supplyItem->name} (المطلوب بدقة {$requiredQty}، المسحوب {$actualQty})";
                     }
                 }
+            }
+            if ($inactivePackaging !== []) {
+                if ($actorRole !== 'owner' || $skipPackagingReason === null || mb_strlen($skipPackagingReason) < 5) {
+                    $names = implode('، ', $inactivePackaging);
+                    throw ValidationException::withMessages([
+                        'materials' => ["وصفة التغليف تحتوي على مستلزمات موقوفة ({$names}) — استبدلها من إعدادات التغليف أو أضف سبب تخطي بصلاحية صاحب المصنع"],
+                    ]);
+                }
+                $missingPackaging = array_merge($missingPackaging, array_map(static fn (string $n): string => "{$n} (موقوف في الوصفة)", $inactivePackaging));
             }
             if ($missingPackaging !== []) {
                 if ($actorRole !== 'owner' || $skipPackagingReason === null || mb_strlen($skipPackagingReason) < 5) {

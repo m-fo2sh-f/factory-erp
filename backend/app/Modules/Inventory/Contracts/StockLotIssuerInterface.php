@@ -29,5 +29,6 @@ interface StockLotIssuerInterface
         int $referenceId,
         int $createdBy,
         ?string $notes = null,
+        bool $requireAllocations = false,
     ): void;
 }

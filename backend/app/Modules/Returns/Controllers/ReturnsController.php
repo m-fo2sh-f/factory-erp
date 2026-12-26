@@ -22,6 +22,7 @@ final class ReturnsController
 {
     public function index(Request $request): JsonResponse
     {
+        $isOwner = $request->user()?->role === 'owner';
         $query = ReturnDocument::query()
             ->with(['party:id,name,type', 'items.item:id,code,name,unit'])
             ->orderByDesc('return_date')
@@ -49,22 +50,28 @@ final class ReturnsController
             'refunded_amount' => DecimalMath::money((string) $doc->refunded_amount),
             'status' => $doc->status,
             'notes' => $doc->notes,
-            'items' => $doc->items->map(static fn (ReturnItem $line): array => [
-                'id' => $line->id,
-                'item_id' => $line->item_id,
-                'item_name' => $line->item->name,
-                'item_unit' => $line->item->unit,
-                'sales_invoice_item_id' => $line->sales_invoice_item_id,
-                'purchase_invoice_item_id' => $line->purchase_invoice_item_id,
-                'quantity' => DecimalMath::qty((string) $line->quantity),
-                'unit_price' => DecimalMath::money((string) $line->unit_price),
-                'subtotal' => DecimalMath::money((string) $line->subtotal),
-                'unit_cost' => DecimalMath::cost((string) $line->unit_cost),
-                'cogs_amount' => DecimalMath::money((string) $line->cogs_amount),
-                'cost_source' => $line->cost_source,
-                'override_reason' => $line->override_reason,
-                'condition' => $line->condition,
-            ])->values()->all(),
+            'items' => $doc->items->map(static function (ReturnItem $line) use ($isOwner): array {
+                $row = [
+                    'id' => $line->id,
+                    'item_id' => $line->item_id,
+                    'item_name' => $line->item->name,
+                    'item_unit' => $line->item->unit,
+                    'sales_invoice_item_id' => $line->sales_invoice_item_id,
+                    'purchase_invoice_item_id' => $line->purchase_invoice_item_id,
+                    'quantity' => DecimalMath::qty((string) $line->quantity),
+                    'unit_price' => DecimalMath::money((string) $line->unit_price),
+                    'subtotal' => DecimalMath::money((string) $line->subtotal),
+                    'override_reason' => $line->override_reason,
+                    'condition' => $line->condition,
+                ];
+                if ($isOwner) {
+                    $row['unit_cost'] = DecimalMath::cost((string) $line->unit_cost);
+                    $row['cogs_amount'] = DecimalMath::money((string) $line->cogs_amount);
+                    $row['cost_source'] = $line->cost_source;
+                }
+
+                return $row;
+            })->values()->all(),
         ])->all();
 
         return ApiResponse::paginated($paginator, $data);
@@ -76,6 +83,7 @@ final class ReturnsController
             'type' => ['required', 'string', 'in:sales_return,purchase_return'],
             'party_id' => ['required', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:80'],
+            'cursor' => ['nullable', 'string', 'max:40'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -83,21 +91,50 @@ final class ReturnsController
         $type = (string) $validated['type'];
         $partyId = (int) $validated['party_id'];
         $search = isset($validated['search']) ? trim((string) $validated['search']) : '';
+        $cursor = isset($validated['cursor']) ? trim((string) $validated['cursor']) : '';
         $page = (int) ($validated['page'] ?? 1);
-        $perPage = (int) ($validated['per_page'] ?? 100);
+        $perPage = (int) ($validated['per_page'] ?? 50);
+
+        $cursorDate = null;
+        $cursorId = null;
+        if ($cursor !== '' && preg_match('/^(\d{4}-\d{2}-\d{2})\|(\d+)$/', $cursor, $m) === 1) {
+            $cursorDate = $m[1];
+            $cursorId = (int) $m[2];
+        }
 
         if ($type === 'sales_return') {
             $query = SalesInvoice::query()
                 ->with('items.item:id,code,name,unit')
                 ->where('party_id', $partyId)
                 ->where('status', 'posted')
+                // SQL-level filtering: only invoices having at least one line with remaining returnable qty > 0
+                ->whereRaw('EXISTS (
+                    SELECT 1 FROM sales_invoice_items sii
+                    WHERE sii.sales_invoice_id = sales_invoices.id
+                      AND sii.quantity > COALESCE((
+                          SELECT SUM(ri.quantity)
+                          FROM return_items ri
+                          INNER JOIN returns r ON r.id = ri.return_id
+                          WHERE r.status = \'posted\' AND ri.sales_invoice_item_id = sii.id
+                      ), 0)
+                )')
                 ->orderByDesc('invoice_date')
                 ->orderByDesc('id');
             if ($search !== '') {
                 $pattern = SqlLikeEscaper::contains($search);
                 $query->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
             }
-            $invoices = $query->get();
+            $totalReturnable = (clone $query)->reorder()->count();
+            if ($cursorDate !== null && $cursorId !== null) {
+                $query->whereRaw('(invoice_date < ? OR (invoice_date = ? AND id < ?))', [$cursorDate, $cursorDate, $cursorId]);
+                $invoices = $query->limit($perPage + 1)->get();
+                $hasMore = $invoices->count() > $perPage;
+                $invoices = $invoices->take($perPage)->values();
+            } else {
+                $invoices = $query->offset(($page - 1) * $perPage)->limit($perPage + 1)->get();
+                $hasMore = $invoices->count() > $perPage;
+                $invoices = $invoices->take($perPage)->values();
+            }
 
             $lineIds = $invoices->flatMap(static fn (SalesInvoice $inv) => $inv->items->pluck('id'))->all();
             $returnedMap = [];
@@ -150,22 +187,22 @@ final class ReturnsController
                     'total_amount' => DecimalMath::money((string) $inv->total_amount),
                     'lines' => $lines,
                 ];
-            })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
+            })->values()->all();
 
-            $totalReturnable = count($payload);
-            $offset = ($page - 1) * $perPage;
-            $slice = array_slice($payload, $offset, $perPage);
+            $last = $invoices->last();
+            $nextCursor = ($hasMore && $last !== null) ? "{$last->invoice_date->format('Y-m-d')}|{$last->id}" : null;
             $lastPage = max(1, (int) ceil($totalReturnable / $perPage));
 
             return response()->json([
                 'success' => true,
-                'data' => $slice,
+                'data' => $payload,
                 'meta' => [
                     'current_page' => $page,
                     'last_page' => $lastPage,
                     'per_page' => $perPage,
                     'total' => $totalReturnable,
-                    'has_more' => $page < $lastPage,
+                    'has_more' => $hasMore,
+                    'next_cursor' => $nextCursor,
                     'total_matching' => $totalReturnable,
                 ],
             ]);
@@ -175,13 +212,36 @@ final class ReturnsController
             ->with('items.item:id,code,name,unit')
             ->where('party_id', $partyId)
             ->where('status', 'posted')
+            // SQL-level filtering: only invoices having at least one line with both unreturned > 0 AND lot remaining > 0
+            ->whereRaw('EXISTS (
+                SELECT 1 FROM purchase_invoice_items pii
+                INNER JOIN stock_lots sl ON sl.source_type = \'purchase\' AND sl.source_id = pii.id
+                WHERE pii.purchase_invoice_id = purchase_invoices.id
+                  AND sl.remaining_qty > 0
+                  AND pii.quantity > COALESCE((
+                      SELECT SUM(ri.quantity)
+                      FROM return_items ri
+                      INNER JOIN returns r ON r.id = ri.return_id
+                      WHERE r.status = \'posted\' AND ri.purchase_invoice_item_id = pii.id
+                  ), 0)
+            )')
             ->orderByDesc('invoice_date')
             ->orderByDesc('id');
         if ($search !== '') {
             $pattern = SqlLikeEscaper::contains($search);
             $pQuery->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
         }
-        $invoices = $pQuery->get();
+        $totalReturnable = (clone $pQuery)->reorder()->count();
+        if ($cursorDate !== null && $cursorId !== null) {
+            $pQuery->whereRaw('(invoice_date < ? OR (invoice_date = ? AND id < ?))', [$cursorDate, $cursorDate, $cursorId]);
+            $invoices = $pQuery->limit($perPage + 1)->get();
+            $hasMore = $invoices->count() > $perPage;
+            $invoices = $invoices->take($perPage)->values();
+        } else {
+            $invoices = $pQuery->offset(($page - 1) * $perPage)->limit($perPage + 1)->get();
+            $hasMore = $invoices->count() > $perPage;
+            $invoices = $invoices->take($perPage)->values();
+        }
 
         $lineIds = $invoices->flatMap(static fn (PurchaseInvoice $inv) => $inv->items->pluck('id'))->all();
         $returnedMap = [];
@@ -246,22 +306,22 @@ final class ReturnsController
                 'total_amount' => DecimalMath::money((string) $inv->total_amount),
                 'lines' => $lines,
             ];
-        })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
+        })->values()->all();
 
-        $totalReturnable = count($payload);
-        $offset = ($page - 1) * $perPage;
-        $slice = array_slice($payload, $offset, $perPage);
+        $last = $invoices->last();
+        $nextCursor = ($hasMore && $last !== null) ? "{$last->invoice_date->format('Y-m-d')}|{$last->id}" : null;
         $lastPage = max(1, (int) ceil($totalReturnable / $perPage));
 
         return response()->json([
             'success' => true,
-            'data' => $slice,
+            'data' => $payload,
             'meta' => [
                 'current_page' => $page,
                 'last_page' => $lastPage,
                 'per_page' => $perPage,
                 'total' => $totalReturnable,
-                'has_more' => $page < $lastPage,
+                'has_more' => $hasMore,
+                'next_cursor' => $nextCursor,
                 'total_matching' => $totalReturnable,
             ],
         ]);
@@ -296,17 +356,24 @@ final class ReturnsController
             });
         }
 
+        $isOwner = $request->user()?->role === 'owner';
         $paginator = $query->paginate($perPage);
-        $lots = collect($paginator->items())->map(static fn (StockLot $lot): array => [
-            'id' => $lot->id,
-            'item_id' => $lot->item_id,
-            'item_name' => $lot->item?->name,
-            'item_unit' => $lot->item?->unit,
-            'unit_cost' => DecimalMath::cost((string) $lot->unit_cost),
-            'remaining_qty' => DecimalMath::qty((string) $lot->remaining_qty),
-            'received_date' => $lot->received_date->format('Y-m-d'),
-            'notes' => $lot->notes,
-        ])->values()->all();
+        $lots = collect($paginator->items())->map(static function (StockLot $lot) use ($isOwner): array {
+            $row = [
+                'id' => $lot->id,
+                'item_id' => $lot->item_id,
+                'item_name' => $lot->item?->name,
+                'item_unit' => $lot->item?->unit,
+                'remaining_qty' => DecimalMath::qty((string) $lot->remaining_qty),
+                'received_date' => $lot->received_date->format('Y-m-d'),
+                'notes' => $lot->notes,
+            ];
+            if ($isOwner) {
+                $row['unit_cost'] = DecimalMath::cost((string) $lot->unit_cost);
+            }
+
+            return $row;
+        })->values()->all();
 
         return ApiResponse::paginated($paginator, $lots);
     }

@@ -306,7 +306,9 @@ class MasterDataTest extends TestCase
 
         $switcher = $this->app->make(FactoryConnectionSwitcherInterface::class);
         $switcher->useFactory('factory_1');
-        $this->assertSame(0, PartyLedgerEntry::query()->where('party_id', $supplier['id'])->count());
+        // Append-only reversal preserves original opening entry and zeroes balance safely
+        $this->assertSame(1, PartyLedgerEntry::query()->where('party_id', $supplier['id'])->where('entry_type', 'opening_balance')->count());
+        $this->assertSame(1, PartyLedgerEntry::query()->where('party_id', $supplier['id'])->where('entry_type', 'reversal')->count());
 
         // Search & filter parties
         $this->withFactory1()->getJson('/api/v1/parties?type=supplier&supplier_category=fabric&search=إيمان&active_only=true')

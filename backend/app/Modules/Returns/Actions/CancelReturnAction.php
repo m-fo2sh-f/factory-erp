@@ -94,6 +94,7 @@ final class CancelReturnAction
                         referenceId: $doc->id,
                         createdBy: $userId,
                         notes: "إلغاء مرتجع مورد {$doc->return_number}",
+                        requireAllocations: true,
                     );
                 }
             }

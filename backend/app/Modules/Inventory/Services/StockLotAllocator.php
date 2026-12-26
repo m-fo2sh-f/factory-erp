@@ -171,7 +171,7 @@ final class StockLotAllocator
     /**
      * @return list<array{stock_lot_id: int, quantity: string, unit_cost: string}>
      */
-    public function restore(int $expectedItemId, string $allocatableType, int $allocatableId): array
+    public function restore(int $expectedItemId, string $allocatableType, int $allocatableId, bool $requireAllocations = false): array
     {
         $rows = StockLotAllocation::query()
             ->where('allocatable_type', $allocatableType)
@@ -180,6 +180,12 @@ final class StockLotAllocator
             ->get();
 
         if ($rows->isEmpty()) {
+            if ($requireAllocations) {
+                throw ValidationException::withMessages([
+                    'allocations' => ['تعذر إيجاد تخصيصات الدفعات الأصلية للمستند — تم رفض الإلغاء لمنع تغيير الحالة بدون استرجاع المخزون'],
+                ]);
+            }
+
             return [];
         }
 

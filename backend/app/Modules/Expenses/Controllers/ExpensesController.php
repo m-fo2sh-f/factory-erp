@@ -44,12 +44,39 @@ final class ExpensesController
             $query->where('category', $cat);
         }
 
-        $totalPostedAgg = (clone $query)
-            ->reorder()
-            ->where('status', 'posted')
+        // Period-preserving summary matching AnalyticsSummaryController exactly:
+        // posted + cancelled-with-cancelled_at in range, minus cancellations whose cancelled_at is in range.
+        $baseAggQuery = Expense::query();
+        $cancelAggQuery = Expense::query()->where('status', 'cancelled');
+        if (isset($validated['from']) && $validated['from'] !== '') {
+            $baseAggQuery->where('expense_date', '>=', (string) $validated['from']);
+            $cancelAggQuery->where('cancelled_at', '>=', (string) $validated['from']);
+        }
+        if (isset($validated['to']) && $validated['to'] !== '') {
+            $baseAggQuery->where('expense_date', '<=', (string) $validated['to']);
+            $cancelAggQuery->where('cancelled_at', '<=', (string) $validated['to']);
+        }
+        if (is_string($cat) && in_array($cat, ['salaries', 'electricity', 'rent', 'transport', 'maintenance', 'other'], true)) {
+            $baseAggQuery->where('category', $cat);
+            $cancelAggQuery->where('category', $cat);
+        }
+        $grossPostedAgg = $baseAggQuery
+            ->where(static function ($sub): void {
+                $sub->where('status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                    });
+            })
             ->selectRaw('COALESCE(SUM(amount), 0) AS total_amount')
             ->first();
-        $totalPosted = DecimalMath::money((string) ($totalPostedAgg?->total_amount ?? '0'));
+        $cancelledInPeriodAgg = $cancelAggQuery
+            ->whereNotNull('cancelled_at')
+            ->selectRaw('COALESCE(SUM(amount), 0) AS rev_amount')
+            ->first();
+        $totalPosted = DecimalMath::subMoney(
+            DecimalMath::money((string) ($grossPostedAgg?->total_amount ?? '0')),
+            DecimalMath::money((string) ($cancelledInPeriodAgg?->rev_amount ?? '0')),
+        );
 
         $perPage = min(max((int) $request->query('per_page', 30), 1), 100);
         $paginator = $query->paginate($perPage);
@@ -97,16 +124,33 @@ final class ExpensesController
         }
         DatePolicyGuard::assertAllowed((string) $validated['expense_date'], 'expense_date');
 
-        $expense = DB::transaction(static fn (): Expense => Expense::query()->create([
-            'expense_number' => $sequences->next('expense', 'EXP', 6),
-            'expense_date' => $validated['expense_date'],
-            'category' => $validated['category'],
-            'description' => trim($validated['description']),
-            'amount' => $amount,
-            'status' => 'posted',
-            'notes' => StringNormalizer::nullableTrim($validated['notes'] ?? null),
-            'created_by' => (int) $request->user()?->id,
-        ]));
+        $expense = DB::transaction(static function () use ($validated, $amount, $sequences, $request): Expense {
+            $created = Expense::query()->create([
+                'expense_number' => $sequences->next('expense', 'EXP', 6),
+                'expense_date' => $validated['expense_date'],
+                'category' => $validated['category'],
+                'description' => trim($validated['description']),
+                'amount' => $amount,
+                'status' => 'posted',
+                'notes' => StringNormalizer::nullableTrim($validated['notes'] ?? null),
+                'created_by' => (int) $request->user()?->id,
+            ]);
+
+            AuditLogger::log(
+                action: 'expense.created',
+                entityType: 'expense',
+                entityId: $created->id,
+                userId: (int) $request->user()?->id,
+                after: [
+                    'expense_number' => $created->expense_number,
+                    'amount' => $amount,
+                    'category' => $created->category,
+                    'expense_date' => $validated['expense_date'],
+                ],
+            );
+
+            return $created;
+        });
 
         return ApiResponse::created([
             'id' => $expense->id,

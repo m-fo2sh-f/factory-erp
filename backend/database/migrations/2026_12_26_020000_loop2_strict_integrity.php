@@ -86,19 +86,21 @@ return new class extends Migration
             }
         }
 
-        // 6. Database-level CHECK constraints on MariaDB/MySQL (keeps SQLite tests fast without table rebuilds)
+        // 6. Database-level CHECK constraints on MariaDB/MySQL (fail-closed: check information_schema, never swallow errors!)
         if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
             $checks = [
-                'ALTER TABLE items ADD CONSTRAINT chk_items_current_stock_nonneg CHECK (current_stock >= 0)',
-                'ALTER TABLE items ADD CONSTRAINT chk_items_damaged_stock_nonneg CHECK (damaged_stock >= 0)',
-                'ALTER TABLE stock_lots ADD CONSTRAINT chk_stock_lots_bounds CHECK (remaining_qty >= 0 AND remaining_qty <= initial_qty)',
-                'ALTER TABLE damaged_stock_lots ADD CONSTRAINT chk_damaged_lots_bounds CHECK (remaining_qty >= 0 AND remaining_qty <= initial_qty)',
+                ['items', 'chk_items_current_stock_nonneg', 'current_stock >= 0'],
+                ['items', 'chk_items_damaged_stock_nonneg', 'damaged_stock >= 0'],
+                ['stock_lots', 'chk_stock_lots_bounds', 'remaining_qty >= 0 AND remaining_qty <= initial_qty'],
+                ['damaged_stock_lots', 'chk_damaged_lots_bounds', 'remaining_qty >= 0 AND remaining_qty <= initial_qty'],
             ];
-            foreach ($checks as $sql) {
-                try {
-                    DB::statement($sql);
-                } catch (Throwable) {
-                    // Constraint may already exist if re-applied manually
+            foreach ($checks as [$table, $name, $expr]) {
+                $exists = DB::selectOne(
+                    'SELECT COUNT(*) AS cnt FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
+                    [$table, $name],
+                );
+                if ((int) ($exists->cnt ?? 0) === 0) {
+                    DB::statement("ALTER TABLE `{$table}` ADD CONSTRAINT `{$name}` CHECK ({$expr})");
                 }
             }
         }
@@ -113,9 +115,12 @@ return new class extends Migration
                 ['stock_lots', 'chk_stock_lots_bounds'],
                 ['damaged_stock_lots', 'chk_damaged_lots_bounds'],
             ] as [$tbl, $name]) {
-                try {
-                    DB::statement("ALTER TABLE {$tbl} DROP CONSTRAINT {$name}");
-                } catch (Throwable) {
+                $exists = DB::selectOne(
+                    'SELECT COUNT(*) AS cnt FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
+                    [$tbl, $name],
+                );
+                if ((int) ($exists->cnt ?? 0) > 0) {
+                    DB::statement("ALTER TABLE `{$tbl}` DROP CONSTRAINT `{$name}`");
                 }
             }
         }

@@ -146,7 +146,7 @@ final class PaymentRecorderService implements PaymentRecorderInterface
                 ->where('status', 'pending')
                 ->orderBy('id')
                 ->lockForUpdate()
-                ->update(['status' => 'cancelled']);
+                ->update(['status' => 'cancelled', 'cancelled_at' => $transactionDate]);
 
             $payments = Payment::query()
                 ->where('reference_type', $referenceType)
@@ -159,7 +159,7 @@ final class PaymentRecorderService implements PaymentRecorderInterface
             foreach ($payments as $payment) {
                 $amount = DecimalMath::money((string) $payment->amount);
 
-                $payment->update(['status' => 'cancelled']);
+                $payment->update(['status' => 'cancelled', 'cancelled_at' => $transactionDate]);
 
                 $this->ledger->appendEntry(
                     partyId: (int) $payment->party_id,
