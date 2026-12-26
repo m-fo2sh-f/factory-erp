@@ -81,12 +81,12 @@ function Start-TantawiServices {
     }
 }
 
-function Assert-Health {
-    foreach ($url in $HealthUrls) {
+function Assert-Health([string[]]$Urls = $HealthUrls) {
+    foreach ($url in $Urls) {
         $res = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10
         if ($res.StatusCode -ne 200) { throw "Health check failed for $url : HTTP $($res.StatusCode)" }
     }
-    Write-Host "Health checks PASSED ($($HealthUrls -join ', '))" -ForegroundColor Green
+    Write-Host "Health checks PASSED ($($Urls -join ', '))" -ForegroundColor Green
 }
 
 function Restore-FullSnapshot([string]$SnapshotDir) {
@@ -342,10 +342,10 @@ try {
     Start-TantawiServices
     $servicesStopped = $false
 
-    # 8. Health checks & reconciliation BEFORE atomic RELEASE.json
+    # 8. Internal health (/up exempt from maintenance) & reconciliation BEFORE atomic RELEASE.json
     Write-Host "8/8 فحص الصحة والمطابقة..."
     if ($SimulateFailStage -eq "health") { throw "Simulated health check failure!" }
-    Assert-Health
+    Assert-Health @($HealthUrls[0])
     if ($SimulateFailStage -eq "reconcile") { throw "Simulated reconcile failure!" }
     if (Test-Path $artisan) {
         $phpExe = Find-PhpExe
@@ -366,6 +366,9 @@ try {
     Move-Item -Path $tmpRelease -Destination $ReleaseFile -Force
 
     Remove-Item -Path $MaintenanceFlag -Force -ErrorAction SilentlyContinue
+    if ($HealthUrls.Count -gt 1) {
+        Assert-Health @($HealthUrls[1..($HealthUrls.Count - 1)])
+    }
     Write-Host "تم إطلاق الإصدار v$Version بنجاح كامل وكتابة RELEASE.json!" -ForegroundColor Green
 } catch {
     Write-Host "فشل النشر: $($_.Exception.Message)" -ForegroundColor Red
