@@ -10,6 +10,7 @@ use App\Support\Audit\AuditLogger;
 use App\Support\Http\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -36,21 +37,25 @@ final class AuthUsersController
             'role.in' => 'الدور المحدد غير مدعوم',
         ]);
 
-        $user = User::query()->create([
-            'name' => trim($validated['name']),
-            'username' => trim($validated['username']),
-            'password' => Hash::make($validated['password']),
-            'role' => $validated['role'],
-            'is_active' => true,
-        ]);
+        $user = DB::transaction(static function () use ($validated, $request): User {
+            $created = User::query()->create([
+                'name' => trim($validated['name']),
+                'username' => trim($validated['username']),
+                'password' => Hash::make($validated['password']),
+                'role' => $validated['role'],
+                'is_active' => true,
+            ]);
 
-        AuditLogger::log(
-            action: 'user.created',
-            entityType: 'user',
-            entityId: $user->id,
-            userId: (int) $request->user()?->id,
-            after: ['username' => $user->username, 'role' => $user->role],
-        );
+            AuditLogger::log(
+                action: 'user.created',
+                entityType: 'user',
+                entityId: $created->id,
+                userId: (int) $request->user()?->id,
+                after: ['username' => $created->username, 'role' => $created->role],
+            );
+
+            return $created;
+        });
 
         return ApiResponse::created((new UserResource($user))->resolve(), 'تم إنشاء المستخدم بنجاح');
     }
@@ -62,38 +67,46 @@ final class AuthUsersController
             'is_active' => ['nullable', 'boolean'],
         ]);
 
-        $nextRole = $validated['role'] ?? $user->role;
-        $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $user->is_active;
-
-        // Prevent locking out the factory by removing/deactivating the last active owner
-        if ($user->role === 'owner' && ($nextRole !== 'owner' || ! $nextActive)) {
-            $otherOwners = User::query()
+        $updated = DB::transaction(static function () use ($validated, $user, $request): User {
+            // Lock ALL active owners in deterministic order so two concurrent requests cannot remove the last owners!
+            $owners = User::query()
                 ->where('role', 'owner')
                 ->where('is_active', true)
-                ->where('id', '!=', $user->id)
-                ->count();
-            if ($otherOwners === 0) {
-                throw ValidationException::withMessages([
-                    'user' => ['لا يمكن إيقاف أو تخفيض صلاحية آخر حساب مالك نشط للمصنع'],
-                ]);
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $nextRole = $validated['role'] ?? $locked->role;
+            $nextActive = array_key_exists('is_active', $validated) ? (bool) $validated['is_active'] : (bool) $locked->is_active;
+
+            if ($locked->role === 'owner' && ($nextRole !== 'owner' || ! $nextActive)) {
+                $otherOwners = $owners->filter(static fn (User $o): bool => $o->id !== $locked->id)->count();
+                if ($otherOwners === 0) {
+                    throw ValidationException::withMessages([
+                        'user' => ['لا يمكن إيقاف أو تخفيض صلاحية آخر حساب مالك نشط للمصنع'],
+                    ]);
+                }
             }
-        }
 
-        $before = ['role' => $user->role, 'is_active' => $user->is_active];
-        $user->update(['role' => $nextRole, 'is_active' => $nextActive]);
-        if (! $nextActive) {
-            $user->tokens()->delete();
-        }
+            $before = ['role' => $locked->role, 'is_active' => $locked->is_active];
+            $locked->update(['role' => $nextRole, 'is_active' => $nextActive]);
+            if (! $nextActive) {
+                $locked->tokens()->delete();
+            }
 
-        AuditLogger::log(
-            action: 'user.updated',
-            entityType: 'user',
-            entityId: $user->id,
-            userId: (int) $request->user()?->id,
-            before: $before,
-            after: ['role' => $user->role, 'is_active' => $user->is_active],
-        );
+            AuditLogger::log(
+                action: 'user.updated',
+                entityType: 'user',
+                entityId: $locked->id,
+                userId: (int) $request->user()?->id,
+                before: $before,
+                after: ['role' => $locked->role, 'is_active' => $locked->is_active],
+            );
 
-        return ApiResponse::success((new UserResource($user->refresh()))->resolve(), 'تم تحديث بيانات المستخدم بنجاح');
+            return $locked->refresh();
+        });
+
+        return ApiResponse::success((new UserResource($updated))->resolve(), 'تم تحديث بيانات المستخدم بنجاح');
     }
 }

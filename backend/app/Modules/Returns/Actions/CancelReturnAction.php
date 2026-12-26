@@ -64,14 +64,17 @@ final class CancelReturnAction
                             ->where('return_item_id', $line->id)
                             ->lockForUpdate()
                             ->first();
-                        if ($damagedLot !== null) {
-                            if (DecimalMath::lt((string) $damagedLot->remaining_qty, (string) $damagedLot->initial_qty)) {
-                                throw ValidationException::withMessages([
-                                    'return' => ['لا يمكن إلغاء مرتجع تالف بعد بيع أو إعدام جزء من دفعته'],
-                                ]);
-                            }
-                            $damagedLot->update(['remaining_qty' => '0.000']);
+                        if ($damagedLot === null) {
+                            throw ValidationException::withMessages([
+                                'return' => ['لا يمكن إلغاء مرتجع تالف تاريخي غير مرتبط بدفعة توالف (damaged_stock_lot) — استخدم تسوية جرد موثقة بدلاً من الإلغاء'],
+                            ]);
                         }
+                        if (DecimalMath::lt((string) $damagedLot->remaining_qty, (string) $damagedLot->initial_qty)) {
+                            throw ValidationException::withMessages([
+                                'return' => ['لا يمكن إلغاء مرتجع تالف بعد بيع أو إعدام جزء من دفعته'],
+                            ]);
+                        }
+                        $damagedLot->update(['remaining_qty' => '0.000']);
                         $this->stockBuckets->issueDamaged(
                             itemId: (int) $line->item_id,
                             quantity: (string) $line->quantity,

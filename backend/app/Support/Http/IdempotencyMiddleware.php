@@ -9,12 +9,13 @@ use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 final class IdempotencyMiddleware
 {
-    private const int IN_PROGRESS_STALE_SECONDS = 120;
+    private const int IN_PROGRESS_STALE_SECONDS = 600;
 
     public function __construct(
         private readonly FactoryContextInterface $factoryContext,
@@ -48,8 +49,9 @@ final class IdempotencyMiddleware
         $method = strtoupper($request->method());
         $path = mb_substr('/'.ltrim($request->path(), '/'), 0, 190);
         $hash = hash('sha256', (string) $request->getContent());
+        $leaseToken = Str::uuid()->toString();
 
-        // Atomic reservation BEFORE executing the handler to serialize concurrent duplicate requests
+        // 1. Atomic lease reservation BEFORE running the financial transaction
         $reserved = false;
         try {
             DB::table('idempotency_keys')->insert([
@@ -61,6 +63,7 @@ final class IdempotencyMiddleware
                 'request_hash' => $hash,
                 'status' => 'in_progress',
                 'locked_at' => now(),
+                'lease_token' => $leaseToken,
                 'response_status' => 0,
                 'response_body' => '',
                 'created_at' => now(),
@@ -68,7 +71,6 @@ final class IdempotencyMiddleware
             ]);
             $reserved = true;
         } catch (QueryException) {
-            // Unique collision: inspect existing reservation atomically
             $existing = DB::table('idempotency_keys')
                 ->where('factory_key', $factoryKey)
                 ->where('user_id', $userId)
@@ -96,11 +98,12 @@ final class IdempotencyMiddleware
                         409,
                     );
                 }
-                // Stale abandoned lock: reclaim cleanly
+                // Reclaim stale lock strictly via optimistic compare-and-swap on old locked_at/lease_token
                 $updated = DB::table('idempotency_keys')
                     ->where('id', $existing->id)
                     ->where('status', 'in_progress')
-                    ->update(['locked_at' => now()]);
+                    ->where('lease_token', $existing->lease_token)
+                    ->update(['locked_at' => now(), 'lease_token' => $leaseToken]);
                 if ($updated === 1) {
                     $reserved = true;
                 } else {
@@ -118,11 +121,40 @@ final class IdempotencyMiddleware
             return ApiResponse::error('تعذر حجز الطلب لمنع التكرار', 409);
         }
 
+        // 2. Wrap handler execution + 'completed' transition in ONE atomic DB transaction!
+        // A crash between handler write and completed mark rolls back BOTH — zero duplicate risk!
         try {
             /** @var Response $response */
-            $response = $next($request);
+            $response = DB::transaction(static function () use ($request, $next, $factoryKey, $userId, $trimmedKey, $method, $path, $leaseToken): Response {
+                /** @var Response $inner */
+                $inner = $next($request);
+                $status = $inner->getStatusCode();
+
+                if ($status >= 200 && $status < 300) {
+                    $marked = DB::table('idempotency_keys')
+                        ->where('factory_key', $factoryKey)
+                        ->where('user_id', $userId)
+                        ->where('idempotency_key', $trimmedKey)
+                        ->where('method', $method)
+                        ->where('path', $path)
+                        ->where('status', 'in_progress')
+                        ->where('lease_token', $leaseToken)
+                        ->update([
+                            'status' => 'completed',
+                            'response_status' => $status,
+                            'response_body' => (string) $inner->getContent(),
+                            'locked_at' => null,
+                        ]);
+
+                    if ($marked !== 1) {
+                        throw new \RuntimeException('انتهت مهلة قفل منع التكرار أثناء التنفيذ — تم التراجع عن العملية لحمايتك من التكرار');
+                    }
+                }
+
+                return $inner;
+            });
         } catch (Throwable $e) {
-            // Release reservation on unhandled failure so caller can retry cleanly
+            // Release ONLY our own lease so we never clobber a newer worker's completed entry
             DB::table('idempotency_keys')
                 ->where('factory_key', $factoryKey)
                 ->where('user_id', $userId)
@@ -130,26 +162,13 @@ final class IdempotencyMiddleware
                 ->where('method', $method)
                 ->where('path', $path)
                 ->where('status', 'in_progress')
+                ->where('lease_token', $leaseToken)
                 ->delete();
             throw $e;
         }
 
         $status = $response->getStatusCode();
-        if ($status >= 200 && $status < 300) {
-            DB::table('idempotency_keys')
-                ->where('factory_key', $factoryKey)
-                ->where('user_id', $userId)
-                ->where('idempotency_key', $trimmedKey)
-                ->where('method', $method)
-                ->where('path', $path)
-                ->update([
-                    'status' => 'completed',
-                    'response_status' => $status,
-                    'response_body' => (string) $response->getContent(),
-                    'locked_at' => null,
-                ]);
-        } else {
-            // Release reservation on validation/4xx/5xx so user can fix input and retry
+        if ($status < 200 || $status >= 300) {
             DB::table('idempotency_keys')
                 ->where('factory_key', $factoryKey)
                 ->where('user_id', $userId)
@@ -157,6 +176,7 @@ final class IdempotencyMiddleware
                 ->where('method', $method)
                 ->where('path', $path)
                 ->where('status', 'in_progress')
+                ->where('lease_token', $leaseToken)
                 ->delete();
         }
 

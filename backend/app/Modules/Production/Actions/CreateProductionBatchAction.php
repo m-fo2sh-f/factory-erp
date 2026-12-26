@@ -140,8 +140,8 @@ final class CreateProductionBatchAction
                 if ($pkg->supplyItem !== null && $pkg->supplyItem->is_active && DecimalMath::isPositive((string) $pkg->qty_per_piece)) {
                     $requiredQty = DecimalMath::mul($piecesProduced, (string) $pkg->qty_per_piece, DecimalMath::QTY_SCALE);
                     $actualQty = $qtyByMaterialId[(int) $pkg->supply_item_id] ?? '0.000';
-                    if (DecimalMath::lt($actualQty, $requiredQty)) {
-                        $missingPackaging[] = "{$pkg->supplyItem->name} (المطلوب {$requiredQty}، المسحوب {$actualQty})";
+                    if (! DecimalMath::eq($actualQty, $requiredQty)) {
+                        $missingPackaging[] = "{$pkg->supplyItem->name} (المطلوب بدقة {$requiredQty}، المسحوب {$actualQty})";
                     }
                 }
             }

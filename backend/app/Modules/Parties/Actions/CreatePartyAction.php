@@ -6,9 +6,12 @@ namespace App\Modules\Parties\Actions;
 
 use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Models\Party;
+use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class CreatePartyAction
 {
@@ -22,6 +25,11 @@ final class CreatePartyAction
     public function execute(array $data, ?int $userId = null): Party
     {
         $openingBalance = DecimalMath::money(StringNormalizer::nullableTrim($data['opening_balance'] ?? null) ?? '0.00');
+        if (! DecimalMath::isZero($openingBalance) && ($userId === null || ! RoleResolver::isOwner($userId))) {
+            throw ValidationException::withMessages([
+                'opening_balance' => ['تسجيل رصيد أول المدة مسموح لصاحب المصنع فقط'],
+            ]);
+        }
         $type = $data['type'];
         $supplierCategory = $type === 'supplier'
             ? ($data['supplier_category'] ?? 'general')
@@ -41,6 +49,17 @@ final class CreatePartyAction
             ]);
 
             $this->openingManager->recordInitial($party->id, $openingBalance, $userId);
+
+            if (! DecimalMath::isZero($openingBalance)) {
+                AuditLogger::log(
+                    action: 'party.opening_balance_created',
+                    entityType: 'party',
+                    entityId: $party->id,
+                    userId: $userId,
+                    reason: 'رصيد أول المدة عند إنشاء الحساب',
+                    after: ['opening_balance' => $openingBalance, 'type' => $type],
+                );
+            }
 
             return $party->refresh();
         });

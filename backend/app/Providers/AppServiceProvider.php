@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Modules\Attachments\Console\PurgeDeletedAttachmentsCommand;
 use App\Modules\Auth\Actions\SeedFactoryOwnerAction;
 use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
@@ -113,6 +114,7 @@ class AppServiceProvider extends ServiceProvider
                 CleanupIdempotencyKeysCommand::class,
                 CheckSecurityCommand::class,
                 RepairLegacyReturnCogsCommand::class,
+                PurgeDeletedAttachmentsCommand::class,
             ]);
         }
     }

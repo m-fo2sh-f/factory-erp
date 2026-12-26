@@ -246,6 +246,22 @@ final class CreateReturnAction
                                 "items.{$idx}.original_lot_id" => ['الدفعة المحددة غير موجودة أو لا تخص هذا المورد أو لا تطابق الصنف'],
                             ]);
                         }
+                        if ($lot->source_type !== 'purchase') {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.original_lot_id" => ['مرتجع الشراء التاريخي يقبل دفعات الشراء فقط (source_type=purchase)'],
+                            ]);
+                        }
+                        if ($returnDate < $lot->received_date->format('Y-m-d')) {
+                            throw ValidationException::withMessages([
+                                'return_date' => ['تاريخ المرتجع لا يمكن أن يسبق تاريخ استلام دفعة المورد'],
+                            ]);
+                        }
+                        $lotCostMoney = DecimalMath::money((string) $lot->unit_cost);
+                        if (! DecimalMath::eq($unitPrice, $lotCostMoney) && ($overrideReason === null || mb_strlen($overrideReason) < 5)) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.unit_price" => ["سعر المرتجع ({$unitPrice}) يختلف عن تكلفة الدفعة الأصلية ({$lotCostMoney}) — أدخل سبب تعديل السعر (override_reason)"],
+                            ]);
+                        }
                         $lotUsedInReq = $batchQtyByLotId[$legacyLotId] ?? '0.000';
                         $lotAvailable = DecimalMath::subQty((string) $lot->remaining_qty, $lotUsedInReq);
                         if (DecimalMath::lt($lotAvailable, $qty)) {
@@ -319,10 +335,10 @@ final class CreateReturnAction
                             $cogsAmount = $allocated['total_cost'];
                             $unitCost = DecimalMath::costPerUnit($cogsAmount, $qty);
                             $costSource = 'original_allocation';
-                        } elseif (DecimalMath::isPositive((string) $origLine->quantity)) {
-                            $unitCost = DecimalMath::costPerUnit((string) $origLine->cogs_amount, (string) $origLine->quantity);
-                            $cogsAmount = DecimalMath::mulMoney($qty, $unitCost);
-                            $costSource = 'original_line_fallback';
+                        } else {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.sales_invoice_item_id" => ['تعذر إيجاد تخصيصات التكلفة الأصلية المتبقية لسطر البيع — لا يمكن عكس COGS بتقدير صامت'],
+                            ]);
                         }
                     }
                 } else {

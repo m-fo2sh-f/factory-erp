@@ -29,6 +29,8 @@ final class AttachmentsController
 {
     private const int MAX_DIMENSION = 8000;
 
+    private const int MAX_PIXELS = 25000000;
+
     /** @var array<string, class-string> */
     private const array ATTACHABLE_MODELS = [
         'purchase_invoice' => PurchaseInvoice::class,
@@ -121,6 +123,11 @@ final class AttachmentsController
                 'file' => ['أبعاد الصورة كبيرة جداً (الحد الأقصى 8000×8000 بكسل)'],
             ]);
         }
+        if (((int) $imgInfo[0] * (int) $imgInfo[1]) > self::MAX_PIXELS) {
+            throw ValidationException::withMessages([
+                'file' => ['دقة الصورة عالية جداً (الحد الأقصى 25 ميجابكسل لحماية ذاكرة الخادم)'],
+            ]);
+        }
 
         $allowedImageTypes = [
             IMAGETYPE_JPEG => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
@@ -162,17 +169,53 @@ final class AttachmentsController
         $safeName = self::sanitizeOriginalName($file->getClientOriginalName(), $ext);
 
         try {
-            $attachment = Attachment::query()->create([
-                'attachable_type' => $attachableType,
-                'attachable_id' => $attachableId,
-                'file_path' => $storedPath,
-                'original_name' => $safeName,
-                'mime_type' => $mimeType,
-                'size_bytes' => $finalSize,
-                'caption' => StringNormalizer::nullableTrim($validated['caption'] ?? null),
-                'uploaded_by' => (int) $request->user()?->id,
-                'created_at' => now(),
-            ]);
+            $userId = (int) $request->user()?->id;
+            $attachment = DB::transaction(static function () use ($modelClass, $attachableType, $attachableId, $storedPath, $safeName, $mimeType, $finalSize, $validated, $userId): Attachment {
+                // Lock parent document so concurrent uploads cannot bypass the 20-file / 500MB quota!
+                $modelClass::query()->whereKey($attachableId)->lockForUpdate()->firstOrFail();
+
+                $recordCount = Attachment::query()
+                    ->whereNull('deleted_at')
+                    ->where('attachable_type', $attachableType)
+                    ->where('attachable_id', $attachableId)
+                    ->count();
+                if ($recordCount >= 20) {
+                    throw ValidationException::withMessages(['file' => ['الحد الأقصى هو 20 صورة لكل مستند']]);
+                }
+
+                $factoryBytes = (int) Attachment::query()->whereNull('deleted_at')->sum('size_bytes');
+                if (($factoryBytes + $finalSize) > 500 * 1024 * 1024) {
+                    throw ValidationException::withMessages([
+                        'file' => ['تم بلوغ الحد الأقصى لمساحة صور هذا المصنع (500 ميجابايت) — راجع النسخ الاحتياطي'],
+                    ]);
+                }
+
+                $created = Attachment::query()->create([
+                    'attachable_type' => $attachableType,
+                    'attachable_id' => $attachableId,
+                    'file_path' => $storedPath,
+                    'original_name' => $safeName,
+                    'mime_type' => $mimeType,
+                    'size_bytes' => $finalSize,
+                    'caption' => StringNormalizer::nullableTrim($validated['caption'] ?? null),
+                    'uploaded_by' => $userId,
+                    'created_at' => now(),
+                ]);
+
+                AuditLogger::log(
+                    action: 'attachment.uploaded',
+                    entityType: 'attachment',
+                    entityId: $created->id,
+                    userId: $userId,
+                    after: [
+                        'attachable_type' => $attachableType,
+                        'attachable_id' => $attachableId,
+                        'size_bytes' => $finalSize,
+                    ],
+                );
+
+                return $created;
+            });
         } catch (Throwable $e) {
             Storage::disk('local')->delete($storedPath);
             throw $e;

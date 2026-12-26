@@ -76,12 +76,14 @@ final class ReturnsController
             'type' => ['required', 'string', 'in:sales_return,purchase_return'],
             'party_id' => ['required', 'integer', 'min:1'],
             'search' => ['nullable', 'string', 'max:80'],
+            'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $type = (string) $validated['type'];
         $partyId = (int) $validated['party_id'];
         $search = isset($validated['search']) ? trim((string) $validated['search']) : '';
+        $page = (int) ($validated['page'] ?? 1);
         $perPage = (int) ($validated['per_page'] ?? 100);
 
         if ($type === 'sales_return') {
@@ -95,8 +97,7 @@ final class ReturnsController
                 $pattern = SqlLikeEscaper::contains($search);
                 $query->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
             }
-            $totalMatching = (clone $query)->count();
-            $invoices = $query->limit($perPage)->get();
+            $invoices = $query->get();
 
             $lineIds = $invoices->flatMap(static fn (SalesInvoice $inv) => $inv->items->pluck('id'))->all();
             $returnedMap = [];
@@ -151,12 +152,21 @@ final class ReturnsController
                 ];
             })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
 
+            $totalReturnable = count($payload);
+            $offset = ($page - 1) * $perPage;
+            $slice = array_slice($payload, $offset, $perPage);
+            $lastPage = max(1, (int) ceil($totalReturnable / $perPage));
+
             return response()->json([
                 'success' => true,
-                'data' => $payload,
+                'data' => $slice,
                 'meta' => [
-                    'has_more' => $totalMatching > $perPage,
-                    'total_matching' => $totalMatching,
+                    'current_page' => $page,
+                    'last_page' => $lastPage,
+                    'per_page' => $perPage,
+                    'total' => $totalReturnable,
+                    'has_more' => $page < $lastPage,
+                    'total_matching' => $totalReturnable,
                 ],
             ]);
         }
@@ -171,8 +181,7 @@ final class ReturnsController
             $pattern = SqlLikeEscaper::contains($search);
             $pQuery->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
         }
-        $totalMatching = (clone $pQuery)->count();
-        $invoices = $pQuery->limit($perPage)->get();
+        $invoices = $pQuery->get();
 
         $lineIds = $invoices->flatMap(static fn (PurchaseInvoice $inv) => $inv->items->pluck('id'))->all();
         $returnedMap = [];
@@ -239,12 +248,21 @@ final class ReturnsController
             ];
         })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
 
+        $totalReturnable = count($payload);
+        $offset = ($page - 1) * $perPage;
+        $slice = array_slice($payload, $offset, $perPage);
+        $lastPage = max(1, (int) ceil($totalReturnable / $perPage));
+
         return response()->json([
             'success' => true,
-            'data' => $payload,
+            'data' => $slice,
             'meta' => [
-                'has_more' => $totalMatching > $perPage,
-                'total_matching' => $totalMatching,
+                'current_page' => $page,
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $totalReturnable,
+                'has_more' => $page < $lastPage,
+                'total_matching' => $totalReturnable,
             ],
         ]);
     }
@@ -254,19 +272,32 @@ final class ReturnsController
         $validated = $request->validate([
             'party_id' => ['required', 'integer', 'min:1'],
             'item_id' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:80'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
+        $perPage = (int) ($validated['per_page'] ?? 50);
         $query = StockLot::query()
             ->with('item:id,code,name,unit')
             ->where('party_id', (int) $validated['party_id'])
+            ->where('source_type', 'purchase')
             ->where('remaining_qty', '>', 0)
             ->orderByDesc('received_date')
             ->orderByDesc('id');
         if (! empty($validated['item_id'])) {
             $query->where('item_id', (int) $validated['item_id']);
         }
+        if (isset($validated['search']) && trim((string) $validated['search']) !== '') {
+            $pattern = SqlLikeEscaper::contains((string) $validated['search']);
+            $query->whereHas('item', static function ($sub) use ($pattern): void {
+                $sub->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("code LIKE ? ESCAPE '!'", [$pattern]);
+            });
+        }
 
-        $lots = $query->limit(100)->get()->map(static fn (StockLot $lot): array => [
+        $paginator = $query->paginate($perPage);
+        $lots = collect($paginator->items())->map(static fn (StockLot $lot): array => [
             'id' => $lot->id,
             'item_id' => $lot->item_id,
             'item_name' => $lot->item?->name,
@@ -277,7 +308,7 @@ final class ReturnsController
             'notes' => $lot->notes,
         ])->values()->all();
 
-        return ApiResponse::success($lots);
+        return ApiResponse::paginated($paginator, $lots);
     }
 
     public function store(StoreReturnRequest $request, CreateReturnAction $action): JsonResponse

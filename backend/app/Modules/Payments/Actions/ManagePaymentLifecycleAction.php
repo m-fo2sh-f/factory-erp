@@ -53,6 +53,14 @@ final class ManagePaymentLifecycleAction
                 createdBy: $userId,
             );
 
+            AuditLogger::log(
+                action: 'payment.cheque_cleared',
+                entityType: 'payment',
+                entityId: $payment->id,
+                userId: $userId,
+                after: ['payment_number' => $payment->payment_number, 'amount' => $amount, 'cleared_date' => $today],
+            );
+
             return $payment->load('party:id,name,type');
         });
     }
@@ -69,6 +77,14 @@ final class ManagePaymentLifecycleAction
             }
 
             $payment->update(['status' => 'bounced']);
+
+            AuditLogger::log(
+                action: 'payment.cheque_bounced',
+                entityType: 'payment',
+                entityId: $payment->id,
+                userId: null,
+                after: ['payment_number' => $payment->payment_number, 'amount' => (string) $payment->amount],
+            );
 
             return $payment->load('party:id,name,type');
         });
@@ -98,7 +114,10 @@ final class ManagePaymentLifecycleAction
                 DatePolicyGuard::assertPeriodOpenForCancel($payment->payment_date->format('Y-m-d'), 'payment');
                 DatePolicyGuard::assertAllowed($today, 'payment');
             }
-            $payment->update(['status' => 'cancelled']);
+            $payment->update([
+                'status' => 'cancelled',
+                'cancelled_at' => $today,
+            ]);
 
             if ($wasCleared) {
                 $this->ledger->appendEntry(

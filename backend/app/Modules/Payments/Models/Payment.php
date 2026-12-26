@@ -21,6 +21,7 @@ class Payment extends Model
         'cheque_number',
         'due_date',
         'status',
+        'cancelled_at',
         'payment_date',
         'cleared_at',
         'reference_type',
@@ -34,6 +35,7 @@ class Payment extends Model
         return [
             'amount' => 'decimal:2',
             'due_date' => 'date:Y-m-d',
+            'cancelled_at' => 'date:Y-m-d',
             'payment_date' => 'date:Y-m-d',
             'cleared_at' => 'datetime',
         ];

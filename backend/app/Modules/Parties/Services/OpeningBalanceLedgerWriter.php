@@ -8,6 +8,7 @@ use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Parties\Models\PartyLedgerEntry;
+use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Validation\ValidationException;
@@ -26,6 +27,7 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
         }
 
         $today = now()->toDateString();
+        DatePolicyGuard::assertAllowed($today, 'opening_balance');
 
         if (DecimalMath::isPositive($normalized)) {
             $this->ledger->appendEntry(
@@ -64,6 +66,8 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
 
     public function replaceBeforeTransactions(Party $lockedParty, string $newOpening, ?int $userId): void
     {
+        DatePolicyGuard::assertAllowed(now()->toDateString(), 'opening_balance');
+
         $hasTransactions = PartyLedgerEntry::query()
             ->where('party_id', $lockedParty->id)
             ->where('entry_type', '!=', 'opening_balance')
@@ -95,6 +99,7 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
             entityType: 'party',
             entityId: $lockedParty->id,
             userId: $userId,
+            reason: 'تعديل رصيد أول المدة قبل أي حركات مسجلة',
             before: ['opening_balance' => $oldOpening],
             after: ['opening_balance' => $normalized],
         );

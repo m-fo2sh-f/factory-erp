@@ -54,6 +54,12 @@ final class CreateSalesInvoiceAction
 
             DatePolicyGuard::assertAllowed($invoiceDate, 'invoice_date');
             $actorRole = RoleResolver::forUserId($userId);
+            if ($actorRole === 'none') {
+                throw ValidationException::withMessages(['auth' => ['صلاحية الحساب غير صالحة لتنفيذ فاتورة البيع']]);
+            }
+            if (DecimalMath::isPositive($discount) && $actorRole !== 'owner') {
+                throw ValidationException::withMessages(['discount' => ['تسجيل خصم على فاتورة البيع مسموح لصاحب المصنع فقط']]);
+            }
 
             // Lock ordering step 1: parties
             $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();

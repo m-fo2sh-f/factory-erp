@@ -106,14 +106,28 @@ final class AnalyticsSummaryController
             ->selectRaw('COALESCE(SUM(return_items.cogs_amount), 0) AS rev_good_return_cogs')
             ->first();
 
-        // Settlement discounts recorded in payments (kind = 'discount')
+        // Settlement discounts recorded in payments (kind = 'discount') with period-preserving cancellation reversals
         $discountsAgg = Payment::query()
-            ->where('status', 'cleared')
             ->where('kind', 'discount')
             ->whereBetween('payment_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('status', 'cleared')
+                    ->orWhere(static function ($c): void {
+                        $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                    });
+            })
             ->selectRaw("
                 COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END), 0) AS sales_discounts,
                 COALESCE(SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END), 0) AS purchase_discounts
+            ")
+            ->first();
+        $discountsCancelAgg = Payment::query()
+            ->where('kind', 'discount')
+            ->where('status', 'cancelled')
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END), 0) AS rev_sales_discounts,
+                COALESCE(SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END), 0) AS rev_purchase_discounts
             ")
             ->first();
 
@@ -223,8 +237,14 @@ final class AnalyticsSummaryController
             DecimalMath::money((string) ($returnsAgg?->sales_returns ?? '0')),
             DecimalMath::money((string) ($returnsCancelAgg?->rev_sales_returns ?? '0')),
         );
-        $salesDiscounts = DecimalMath::money((string) ($discountsAgg?->sales_discounts ?? '0'));
-        $purchaseDiscounts = DecimalMath::money((string) ($discountsAgg?->purchase_discounts ?? '0'));
+        $salesDiscounts = DecimalMath::subMoney(
+            DecimalMath::money((string) ($discountsAgg?->sales_discounts ?? '0')),
+            DecimalMath::money((string) ($discountsCancelAgg?->rev_sales_discounts ?? '0')),
+        );
+        $purchaseDiscounts = DecimalMath::subMoney(
+            DecimalMath::money((string) ($discountsAgg?->purchase_discounts ?? '0')),
+            DecimalMath::money((string) ($discountsCancelAgg?->rev_purchase_discounts ?? '0')),
+        );
         $grossPurchases = DecimalMath::subMoney(
             DecimalMath::money((string) ($purchasesAgg?->gross_purchases ?? '0')),
             DecimalMath::money((string) ($purchasesCancelAgg?->rev_purchases ?? '0')),
