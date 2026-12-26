@@ -9,6 +9,7 @@ use App\Modules\Settings\Models\FactorySetting;
 use App\Support\Audit\AuditLogger;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class UpdateFactorySettingsAction
 {
@@ -17,7 +18,7 @@ final class UpdateFactorySettingsAction
     ) {}
 
     /**
-     * @param  array{factory_name: string, subtitle?: ?string, phones?: ?string, address?: ?string, invoice_footer_notes?: ?string, period_closed_through?: ?string}  $data
+     * @param  array{factory_name: string, subtitle?: ?string, phones?: ?string, address?: ?string, invoice_footer_notes?: ?string, period_closed_through?: ?string, reopen_reason?: ?string}  $data
      */
     public function execute(array $data): FactorySetting
     {
@@ -30,14 +31,24 @@ final class UpdateFactorySettingsAction
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            $prevPeriod = $locked->period_closed_through?->format('Y-m-d');
             $before = [
                 'factory_name' => $locked->factory_name,
-                'period_closed_through' => $locked->period_closed_through?->format('Y-m-d'),
+                'period_closed_through' => $prevPeriod,
             ];
 
             $nextPeriod = array_key_exists('period_closed_through', $data)
                 ? StringNormalizer::nullableTrim($data['period_closed_through'])
-                : $locked->period_closed_through?->format('Y-m-d');
+                : $prevPeriod;
+            $reopenReason = StringNormalizer::nullableTrim($data['reopen_reason'] ?? null);
+
+            // Monotone period lock: reopening or moving period_closed_through backwards requires explicit reason & audit
+            $isReopening = $prevPeriod !== null && ($nextPeriod === null || $nextPeriod < $prevPeriod);
+            if ($isReopening && ($reopenReason === null || mb_strlen($reopenReason) < 10)) {
+                throw ValidationException::withMessages([
+                    'period_closed_through' => ['لا يمكن فتح أو إرجاع تاريخ إقفال الفترة المحاسبية بدون كتابة سبب موثق (10 أحرف على الأقل في reopen_reason)'],
+                ]);
+            }
 
             $locked->update([
                 'factory_name' => trim($data['factory_name']),
@@ -49,10 +60,11 @@ final class UpdateFactorySettingsAction
             ]);
 
             AuditLogger::log(
-                action: 'settings.updated',
+                action: $isReopening ? 'settings.period_reopened' : 'settings.updated',
                 entityType: 'factory_settings',
                 entityId: $locked->id,
                 userId: request()->user()?->id ? (int) request()->user()->id : null,
+                reason: $reopenReason,
                 before: $before,
                 after: [
                     'factory_name' => $locked->factory_name,

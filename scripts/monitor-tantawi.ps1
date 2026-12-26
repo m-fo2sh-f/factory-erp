@@ -1,8 +1,7 @@
-﻿# Al-Tantawy Factory ERP — Service, Disk & Backup Health Monitor
-# Schedule hourly via Windows Task Scheduler to catch issues early.
-
+﻿# Al-Tantawy Factory ERP — Comprehensive Health, Disk, Backup, Encryption & Remote Monitor
 param(
     [string]$BackupRoot     = "C:\TantawiBackups",
+    [string]$LiveRoot       = "C:\tantawi",
     [int]$MinFreeDiskGB     = 10,
     [int]$MaxBackupAgeHours = 26
 )
@@ -11,7 +10,7 @@ $ErrorActionPreference = "Stop"
 $AlertFile = Join-Path $BackupRoot "HEALTH_ALERT.txt"
 $issues = @()
 
-# 1. Check required Windows services
+# 1. Services
 foreach ($svcName in @("MariaDB", "TantawiPHP", "TantawiWeb")) {
     $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
     if (-not $svc) {
@@ -21,19 +20,22 @@ foreach ($svcName in @("MariaDB", "TantawiPHP", "TantawiWeb")) {
     }
 }
 
-# 2. Check HTTP health endpoints
+# 2. HTTP Health
 foreach ($url in @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories")) {
     try {
         $res = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 8
-        if ($res.StatusCode -ne 200) {
-            $issues += "الرابط $url أرجع كود HTTP $($res.StatusCode)."
-        }
+        if ($res.StatusCode -ne 200) { $issues += "الرابط $url أرجع كود HTTP $($res.StatusCode)." }
     } catch {
         $issues += "تعذر الوصول إلى $url : $($_.Exception.Message)"
     }
 }
 
-# 3. Check free disk space on C:
+# 3. Release manifest presence
+if (-not (Test-Path (Join-Path $LiveRoot "RELEASE.json"))) {
+    $issues += "ملف RELEASE.json غير موجود — لم يكتمل آخر إطلاق رسمي للنظام."
+}
+
+# 4. Free disk
 $drive = Get-PSDrive -Name C -ErrorAction SilentlyContinue
 if ($drive) {
     $freeGB = [Math]::Round($drive.Free / 1GB, 2)
@@ -42,14 +44,18 @@ if ($drive) {
     }
 }
 
-# 4. Check backup freshness & last status
+# 5. Backup freshness, encryption, integrity, password policy, AND remote upload flags
 $statusFile = Join-Path $BackupRoot "backup-status.json"
 if (-not (Test-Path $statusFile)) {
     $issues += "ملف حالة النسخ الاحتياطي backup-status.json غير موجود."
 } else {
     $st = Get-Content -Path $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $st.overall_ok) {
-        $issues += "آخر عملية نسخ احتياطي غير مكتملة أو فشلت (راجع BACKUP_ALERT.txt)."
+    if (-not $st.overall_ok) { $issues += "آخر عملية نسخ احتياطي غير مكتملة أو لم تجتز السياسة (راجع BACKUP_ALERT.txt)." }
+    if (-not $st.encrypted_ok) { $issues += "آخر نسخة احتياطية غير مشفّرة." }
+    if (-not $st.integrity_ok) { $issues += "آخر نسخة احتياطية لم تجتز اختبار السلامة (7z t)." }
+    if (-not $st.password_policy_ok) { $issues += "كلمة مرور تشفير الباك أب أقل من 12 حرفاً — يلزم تدويرها." }
+    if ($st.rclone_configured -and (-not $st.rclone_db_ok -or -not $st.rclone_photos_ok)) {
+        $issues += "آخر رفع سحابي على Google Drive غير مكتمل."
     }
     $ageHours = ((Get-Date) - [DateTime]::Parse($st.timestamp)).TotalHours
     if ($ageHours -gt $MaxBackupAgeHours) {
@@ -69,8 +75,6 @@ if ($issues.Count -gt 0) {
     exit 1
 }
 
-if (Test-Path $AlertFile) {
-    Remove-Item -Path $AlertFile -Force -ErrorAction SilentlyContinue
-}
-Write-Host "HEALTH_OK: Services, HTTP, Disk, and Backup status all healthy." -ForegroundColor Green
+if (Test-Path $AlertFile) { Remove-Item -Path $AlertFile -Force -ErrorAction SilentlyContinue }
+Write-Host "HEALTH_OK: Services, HTTP, RELEASE.json, Disk, Backup, Encryption, Integrity, and Remote all healthy." -ForegroundColor Green
 exit 0

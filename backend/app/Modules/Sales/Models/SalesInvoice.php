@@ -24,6 +24,7 @@ class SalesInvoice extends Model
         'previous_balance_snapshot',
         'total_cogs',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

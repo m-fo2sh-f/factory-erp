@@ -23,6 +23,7 @@ class PurchaseInvoice extends Model
         'paid_amount',
         'previous_balance_snapshot',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

@@ -25,7 +25,7 @@ export function usePurchaseInvoiceForm(
   const queryClient = useQueryClient()
   const { factoryKey } = useAuth()
   const lastPriceSeq = useRef(0)
-  const submitKeyRef = useRef<string | null>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
   const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
@@ -139,35 +139,34 @@ export function usePurchaseInvoiceForm(
 
   const mutation = useMutation({
     mutationFn: () => {
-      const idemKey = submitKeyRef.current ?? createIdempotencyKey()
-      submitKeyRef.current = idemKey
-      return createPurchaseInvoiceRequest(
-        {
-          party_id: Number(partyId),
-          supplier_invoice_ref: supplierInvoiceRef.trim() || null,
-          invoice_date: invoiceDate,
-          discount: discount.trim() || '0.00',
-          paid_amount: paidAmount.trim() || '0.00',
-          payment_method: paymentMethod,
-          ...(hasCheque && chequeAmount.trim()
-            ? {
-                cheque_amount: chequeAmount.trim(),
-                cheque_number: chequeNumber.trim() || null,
-                cheque_due_date: chequeDueDate || null,
-              }
-            : {}),
-          notes: notes.trim() || null,
-          items: lines.map((line) => ({
-            item_id: Number(line.item_id),
-            rolls_count: line.rolls_count.trim() ? Number(line.rolls_count.trim()) : null,
-            gross_quantity: line.gross_quantity.trim(),
-            tare_weight: line.tare_weight.trim() || '0.000',
-            unit_price: line.unit_price.trim(),
-            subtotal: line.custom_subtotal.trim() || null,
-          })),
-        },
-        idemKey,
-      )
+      const payload = {
+        party_id: Number(partyId),
+        supplier_invoice_ref: supplierInvoiceRef.trim() || null,
+        invoice_date: invoiceDate,
+        discount: discount.trim() || '0.00',
+        paid_amount: paidAmount.trim() || '0.00',
+        payment_method: paymentMethod,
+        ...(hasCheque && chequeAmount.trim()
+          ? {
+              cheque_amount: chequeAmount.trim(),
+              cheque_number: chequeNumber.trim() || null,
+              cheque_due_date: chequeDueDate || null,
+            }
+          : {}),
+        notes: notes.trim() || null,
+        items: lines.map((line) => ({
+          item_id: Number(line.item_id),
+          rolls_count: line.rolls_count.trim() ? Number(line.rolls_count.trim()) : null,
+          gross_quantity: line.gross_quantity.trim(),
+          tare_weight: line.tare_weight.trim() || '0.000',
+          unit_price: line.unit_price.trim(),
+          subtotal: line.custom_subtotal.trim() || null,
+        })),
+      }
+      const sig = JSON.stringify(payload)
+      const idemKey = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key: idemKey }
+      return createPurchaseInvoiceRequest(payload, idemKey)
     },
     onSuccess: async (saved) => {
       submitKeyRef.current = null
@@ -175,7 +174,9 @@ export function usePurchaseInvoiceForm(
       onSaved(saved)
     },
     onError: (error) => {
-      submitKeyRef.current = null
+      // Preserve Idempotency-Key on ambiguous network drop/timeout; clear ONLY on explicit 4xx rejection
+      const status = (error as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
       setStatus({ type: 'error', text: extractApiErrorMessage(error, 'تعذر حفظ فاتورة الشراء') })
     },
   })

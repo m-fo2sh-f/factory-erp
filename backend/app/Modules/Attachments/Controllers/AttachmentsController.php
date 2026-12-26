@@ -89,6 +89,24 @@ final class AttachmentsController
             ]);
         }
 
+        // Enforce per-record & per-factory storage quotas
+        $recordCount = Attachment::query()
+            ->whereNull('deleted_at')
+            ->where('attachable_type', $attachableType)
+            ->where('attachable_id', $attachableId)
+            ->count();
+        if ($recordCount >= 20) {
+            throw ValidationException::withMessages([
+                'file' => ['الحد الأقصى هو 20 صورة لكل مستند'],
+            ]);
+        }
+        $factoryBytes = (int) Attachment::query()->whereNull('deleted_at')->sum('size_bytes');
+        if ($factoryBytes >= 500 * 1024 * 1024) {
+            throw ValidationException::withMessages([
+                'file' => ['تم بلوغ الحد الأقصى لمساحة صور هذا المصنع (500 ميجابايت) — راجع النسخ الاحتياطي'],
+            ]);
+        }
+
         /** @var UploadedFile $file */
         $file = $validated['file'];
         $realPath = $file->getRealPath();
@@ -123,13 +141,15 @@ final class AttachmentsController
         $filename = Str::uuid()->toString().'.'.$ext;
         $storedPath = "{$directory}/{$filename}";
 
-        // Re-encode via GD when available to strip EXIF metadata and neutralize polyglot payloads.
+        // Re-encode via GD to strip EXIF & neutralize polyglot payloads (fail-closed outside testing if GD unavailable!)
         $encodedBytes = $this->reencodeCleanImage((string) $realPath, $imageType);
         if ($encodedBytes !== null) {
             if (! Storage::disk('local')->put($storedPath, $encodedBytes)) {
                 return ApiResponse::error('تعذر حفظ ملف الصورة على القرص', 500);
             }
             $finalSize = strlen($encodedBytes);
+        } elseif (! app()->environment('testing')) {
+            return ApiResponse::error('تعذر إعادة ترميز الصورة وتنظيفها بأمان — تم رفض الملف', 422);
         } else {
             $storedResult = $file->storeAs($directory, $filename, 'local');
             if (! is_string($storedResult) || $storedResult === '') {

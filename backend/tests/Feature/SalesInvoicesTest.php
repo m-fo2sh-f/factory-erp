@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Models\Payment;
 use Illuminate\Support\Facades\Artisan;
@@ -166,6 +167,8 @@ final class SalesInvoicesTest extends TestCase
         $switcher->useFactory('factory_1');
         $this->app->make(StockBucketServiceInterface::class)
             ->receiveDamaged((int) $pajama['id'], '3.000', '500.00', 'test', 1, 1);
+        $this->app->make(DamagedLotLedgerService::class)
+            ->receiveLot((int) $pajama['id'], 'test', 1, '3.000', '500.00', '2026-12-19');
 
         $damagedSale = $this->withFactory1()->postJson('/api/v1/sales-invoices', [
             'party_id' => $trader['id'],

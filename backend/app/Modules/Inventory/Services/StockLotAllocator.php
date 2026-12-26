@@ -106,6 +106,69 @@ final class StockLotAllocator
     }
 
     /**
+     * Strictly allocates from ONE exact StockLot — NEVER falls back to any other lot or supplier.
+     *
+     * @return array{total_cost: string, allocations: list<array{stock_lot_id: int, quantity: string, unit_cost: string}>}
+     */
+    public function allocateStrictLot(
+        int $itemId,
+        int $lotId,
+        string $quantity,
+        string $allocatableType,
+        int $allocatableId,
+    ): array {
+        $needed = DecimalMath::qty($quantity);
+        if (! DecimalMath::isPositive($needed)) {
+            throw ValidationException::withMessages([
+                'quantity' => ['الكمية المطلوبة يجب أن تكون أكبر من صفر'],
+            ]);
+        }
+
+        /** @var StockLot|null $lot */
+        $lot = StockLot::query()
+            ->where('id', $lotId)
+            ->where('item_id', $itemId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($lot === null) {
+            throw ValidationException::withMessages([
+                'original_lot_id' => ['الدفعة المحددة غير موجودة أو لا تخص هذا الصنف'],
+            ]);
+        }
+
+        $available = DecimalMath::qty((string) $lot->remaining_qty);
+        if (DecimalMath::lt($available, $needed)) {
+            throw ValidationException::withMessages([
+                'quantity' => ["المتبقي الفعلي في هذه الدفعة هو {$available} فقط — ممنوع السحب من دفعة مورد آخر"],
+            ]);
+        }
+
+        $unitCost = DecimalMath::cost((string) $lot->unit_cost);
+        $lot->update([
+            'remaining_qty' => DecimalMath::subQty($available, $needed),
+        ]);
+
+        StockLotAllocation::query()->create([
+            'allocatable_type' => $allocatableType,
+            'allocatable_id' => $allocatableId,
+            'stock_lot_id' => $lot->id,
+            'quantity' => $needed,
+            'unit_cost' => $unitCost,
+            'created_at' => now(),
+        ]);
+
+        return [
+            'total_cost' => DecimalMath::mul($needed, $unitCost, DecimalMath::MONEY_SCALE),
+            'allocations' => [[
+                'stock_lot_id' => $lot->id,
+                'quantity' => $needed,
+                'unit_cost' => $unitCost,
+            ]],
+        ];
+    }
+
+    /**
      * @return list<array{stock_lot_id: int, quantity: string, unit_cost: string}>
      */
     public function restore(int $expectedItemId, string $allocatableType, int $allocatableId): array

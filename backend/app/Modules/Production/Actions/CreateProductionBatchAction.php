@@ -11,6 +11,7 @@ use App\Modules\Production\Models\ProductionBatch;
 use App\Modules\Production\Models\ProductionMaterial;
 use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -39,6 +40,13 @@ final class CreateProductionBatchAction
             $rawMaterials = array_values((array) $data['materials']);
 
             DatePolicyGuard::assertAllowed($batchDate, 'batch_date');
+            $actorRole = RoleResolver::forUserId($userId);
+            $hasPreferredLot = collect($rawMaterials)->contains(static fn (array $m): bool => isset($m['preferred_lot_id']) && (int) $m['preferred_lot_id'] > 0);
+            if ($hasPreferredLot && $actorRole !== 'owner') {
+                throw ValidationException::withMessages([
+                    'materials' => ['اختيار دفعة محددة بدلاً من FIFO مسموح لصاحب المصنع فقط'],
+                ]);
+            }
 
             if (! DecimalMath::isPositive($producedQty)) {
                 throw ValidationException::withMessages([
@@ -79,7 +87,7 @@ final class CreateProductionBatchAction
             }
 
             $totalFabricUsed = '0.000';
-            $materialIdsPresent = [];
+            $qtyByMaterialId = [];
             foreach ($rawMaterials as $idx => $mat) {
                 /** @var Item|null $matItem */
                 $matItem = $lockedItems->get((int) $mat['item_id']);
@@ -101,7 +109,11 @@ final class CreateProductionBatchAction
                 if ($matItem->type === 'fabric') {
                     $totalFabricUsed = DecimalMath::addQty($totalFabricUsed, (string) $mat['quantity_used']);
                 }
-                $materialIdsPresent[(int) $mat['item_id']] = true;
+                $mId = (int) $mat['item_id'];
+                $qtyByMaterialId[$mId] = DecimalMath::addQty(
+                    $qtyByMaterialId[$mId] ?? '0.000',
+                    DecimalMath::qty((string) $mat['quantity_used']),
+                );
             }
 
             // waste_kg is strictly informational share of pulled fabric (NOT an extra deduction)
@@ -118,21 +130,28 @@ final class CreateProductionBatchAction
                 }
             }
 
-            // Enforce packaging defaults configured on the finished item unless explicitly justified
+            // Enforce EXACT packaging quantities from recipe unless owner gives documented skip/override reason
+            $piecesProduced = $finishedItem->unit === 'dozen'
+                ? DecimalMath::mul($producedQty, (string) max(1, (int) $finishedItem->pieces_per_unit), DecimalMath::QTY_SCALE)
+                : $producedQty;
             $packagingDefaults = $finishedItem->packagingDefaults()->with('supplyItem:id,name,is_active')->get();
             $missingPackaging = [];
             foreach ($packagingDefaults as $pkg) {
                 if ($pkg->supplyItem !== null && $pkg->supplyItem->is_active && DecimalMath::isPositive((string) $pkg->qty_per_piece)) {
-                    if (! isset($materialIdsPresent[(int) $pkg->supply_item_id])) {
-                        $missingPackaging[] = $pkg->supplyItem->name;
+                    $requiredQty = DecimalMath::mul($piecesProduced, (string) $pkg->qty_per_piece, DecimalMath::QTY_SCALE);
+                    $actualQty = $qtyByMaterialId[(int) $pkg->supply_item_id] ?? '0.000';
+                    if (DecimalMath::lt($actualQty, $requiredQty)) {
+                        $missingPackaging[] = "{$pkg->supplyItem->name} (المطلوب {$requiredQty}، المسحوب {$actualQty})";
                     }
                 }
             }
-            if ($missingPackaging !== [] && ($skipPackagingReason === null || mb_strlen($skipPackagingReason) < 5)) {
-                $names = implode('، ', $missingPackaging);
-                throw ValidationException::withMessages([
-                    'materials' => ["وصفة التغليف للموديل تشترط سحب ({$names}) — أضفها أو اكتب سبب التخطي (skip_packaging_reason)"],
-                ]);
+            if ($missingPackaging !== []) {
+                if ($actorRole !== 'owner' || $skipPackagingReason === null || mb_strlen($skipPackagingReason) < 5) {
+                    $names = implode('، ', $missingPackaging);
+                    throw ValidationException::withMessages([
+                        'materials' => ["وصفة التغليف تشترط الكميات التالية: {$names} — استكملها أو أضف سبب تخطي بصلاحية صاحب المصنع"],
+                    ]);
+                }
             }
 
             $batchCode = $this->sequences->next('production_batch', 'PRD', 6);

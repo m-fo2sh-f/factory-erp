@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react'
+import { normalizeDigitsToAscii } from '../utils/validation'
 
 interface SearchInputProps {
   value: string
@@ -20,7 +21,7 @@ export function SearchInput({
         type="search"
         aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(normalizeDigitsToAscii(e.target.value))}
         placeholder={placeholder}
         className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pr-9 pl-3.5 text-sm text-slate-900 outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
       />

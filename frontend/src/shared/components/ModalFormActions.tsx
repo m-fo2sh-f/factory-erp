@@ -1,4 +1,5 @@
 import { Save } from 'lucide-react'
+import { useModalCloseGuard } from './modalCloseContext'
 
 interface ModalFormActionsProps {
   onCancel: () => void
@@ -13,12 +14,13 @@ export function ModalFormActions({
   saveLabel,
   savingLabel = 'جاري الحفظ...',
 }: ModalFormActionsProps) {
+  const guardedCancel = useModalCloseGuard(onCancel)
   return (
     <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
       <button
         type="button"
         disabled={isSaving}
-        onClick={onCancel}
+        onClick={guardedCancel}
         className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
       >
         إلغاء

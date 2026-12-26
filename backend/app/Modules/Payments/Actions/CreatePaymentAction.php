@@ -8,6 +8,8 @@ use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Models\Payment;
 use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -41,6 +43,11 @@ final class CreatePaymentAction
             $method = $kind === 'discount' ? 'discount' : (string) $data['method'];
             if ($kind === 'payment' && $method === 'discount') {
                 $kind = 'discount';
+            }
+            if ($kind === 'discount' && ! RoleResolver::isOwner($userId)) {
+                throw ValidationException::withMessages([
+                    'method' => ['تسجيل خصم تسوية مسموح لصاحب المصنع فقط'],
+                ]);
             }
 
             $isPendingCheque = $method === 'cheque';
@@ -92,6 +99,17 @@ final class CreatePaymentAction
                     referenceType: 'payment',
                     referenceId: $payment->id,
                     createdBy: $userId,
+                );
+            }
+
+            if ($kind === 'discount') {
+                AuditLogger::log(
+                    action: 'payment.discount_created',
+                    entityType: 'payment',
+                    entityId: $payment->id,
+                    userId: $userId,
+                    reason: $notes,
+                    after: ['party_id' => $party->id, 'amount' => $amount],
                 );
             }
 

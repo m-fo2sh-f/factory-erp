@@ -17,6 +17,7 @@ class ReturnItem extends Model
         'item_id',
         'sales_invoice_item_id',
         'purchase_invoice_item_id',
+        'original_lot_id',
         'quantity',
         'unit_price',
         'subtotal',

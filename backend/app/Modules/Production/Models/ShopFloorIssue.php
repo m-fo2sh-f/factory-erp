@@ -13,6 +13,7 @@ class ShopFloorIssue extends Model
         'issue_number',
         'issue_date',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

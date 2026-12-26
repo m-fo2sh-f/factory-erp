@@ -6,9 +6,11 @@ namespace App\Modules\Parties\Actions;
 
 use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Models\Party;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class UpdatePartyAction
 {
@@ -46,6 +48,11 @@ final class UpdatePartyAction
                 $oldOpening = DecimalMath::money((string) $locked->opening_balance);
 
                 if (! DecimalMath::eq($newOpening, $oldOpening)) {
+                    if ($userId === null || ! RoleResolver::isOwner($userId)) {
+                        throw ValidationException::withMessages([
+                            'opening_balance' => ['تعديل رصيد أول المدة مسموح لصاحب المصنع فقط'],
+                        ]);
+                    }
                     $this->openingManager->replaceBeforeTransactions($locked, $newOpening, $userId);
                 }
             }

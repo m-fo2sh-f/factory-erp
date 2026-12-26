@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
+import { apiClient, createIdempotencyKey, extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
+import { useDebouncedValue } from '../../../shared/hooks/useDebouncedValue'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
@@ -44,8 +45,12 @@ interface ReturnFormModalProps {
 export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps) {
   const queryClient = useQueryClient()
   const { factoryKey, user } = useAuth()
-  const isOwner = (user?.role ?? 'owner') === 'owner'
-  const submitKeyRef = useRef<string | null>(null)
+  // Fail-closed: legacy override is ONLY visible when role is explicitly 'owner'
+  const isOwner = user?.role === 'owner'
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
+  const [invoiceSearch, setInvoiceSearch] = useState('')
+  const debouncedInvSearch = useDebouncedValue(invoiceSearch.trim(), 250)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const [partyId, setPartyId] = useState('')
   const [partyLabel, setPartyLabel] = useState('')
@@ -64,18 +69,19 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
   const [formError, setFormError] = useState<string | null>(null)
 
   const returnableQuery = useQuery({
-    queryKey: ['returnable-invoices', factoryKey, tab, partyId],
+    queryKey: ['returnable-invoices', factoryKey, tab, partyId, debouncedInvSearch],
     queryFn: async ({ signal }) => {
-      const res = await apiClient.get<ApiEnvelope<ReturnableInvoice[]>>('/returns/returnable-invoices', {
-        params: { type: tab, party_id: Number(partyId) },
+      const res = await apiClient.get<ApiEnvelope<ReturnableInvoice[]> & { meta?: { has_more?: boolean; total_matching?: number } }>('/returns/returnable-invoices', {
+        params: { type: tab, party_id: Number(partyId), search: debouncedInvSearch || undefined, per_page: 100 },
         signal,
       })
-      return res.data.data
+      return res.data
     },
     enabled: Boolean(factoryKey && partyId && !isLegacy),
   })
 
-  const returnableInvoices = useMemo(() => returnableQuery.data ?? [], [returnableQuery.data])
+  const returnableInvoices = useMemo(() => returnableQuery.data?.data ?? [], [returnableQuery.data])
+  const hasMoreInvoices = Boolean(returnableQuery.data?.meta?.has_more)
   const selectedInvoice = useMemo(
     () => returnableInvoices.find((inv) => String(inv.id) === originalInvoiceId) ?? null,
     [returnableInvoices, originalInvoiceId],
@@ -118,8 +124,6 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
 
   const createMutation = useMutation({
     mutationFn: () => {
-      const idemKey = submitKeyRef.current ?? createIdempotencyKey()
-      submitKeyRef.current = idemKey
       const payload = isLegacy
         ? {
             type: tab,
@@ -153,6 +157,9 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
               condition: tab === 'purchase_return' ? 'good' : l.condition,
             })),
           }
+      const sig = JSON.stringify(payload)
+      const idemKey = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key: idemKey }
 
       return apiClient.post('/returns', payload, {
         headers: { 'Idempotency-Key': idemKey },
@@ -160,6 +167,7 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
     },
     onSuccess: async () => {
       submitKeyRef.current = null
+      setFieldErrors({})
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['returns', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['returnable-invoices', factoryKey] }),
@@ -170,7 +178,9 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
       onSaved()
     },
     onError: (err) => {
-      submitKeyRef.current = null
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
+      setFieldErrors(extractApiFieldErrors(err))
       setFormError(extractApiErrorMessage(err, 'تعذر حفظ المرتجع'))
     },
   })
@@ -199,16 +209,27 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
       }
     } else {
       if (!selectedInvoice) return setFormError('يرجى اختيار الفاتورة الأصلية المرتبط بها المرتجع')
+      const qtyBySourceLine: Record<string, string> = {}
       for (const [idx, l] of linkedLines.entries()) {
         const src = selectedInvoice.lines.find((sl) => String(sl.line_id) === l.source_line_id)
-        if (!src) return setFormError(`يرجى اختيار بند الفاتورة في السطر رقم ${idx + 1}`)
-        if (!isPositiveQty(l.quantity)) return setFormError(`الكمية غير صالحة في السطر رقم ${idx + 1}`)
+        if (!src) {
+          document.getElementById(`ret_src_line_${idx}`)?.focus()
+          return setFormError(`يرجى اختيار بند الفاتورة في السطر رقم ${idx + 1}`)
+        }
+        if (!isPositiveQty(l.quantity)) {
+          document.getElementById(`ret_qty_${idx}`)?.focus()
+          return setFormError(`الكمية غير صالحة في السطر رقم ${idx + 1}`)
+        }
         if (src.item_unit === 'piece' && !isWholePositiveQty(l.quantity)) {
+          document.getElementById(`ret_qty_${idx}`)?.focus()
           return setFormError(`الكمية في السطر رقم ${idx + 1} يجب أن تكون عدداً صحيحاً من القطع`)
         }
-        if (compareDecimal(l.quantity.trim(), src.returnable_qty, 3) > 0) {
+        const nextTotal = sumDecimal([qtyBySourceLine[l.source_line_id] ?? '0.000', l.quantity.trim()], 3)
+        qtyBySourceLine[l.source_line_id] = nextTotal
+        if (compareDecimal(nextTotal, src.returnable_qty, 3) > 0) {
+          document.getElementById(`ret_qty_${idx}`)?.focus()
           return setFormError(
-            `الكمية في السطر رقم ${idx + 1} أكبر من المتبقي القابل للإرجاع (${formatQty(src.returnable_qty)})`,
+            `مجموع الكميات المطلوبة لبند (${src.item_name}) هو ${formatQty(nextTotal)} وأكبر من المتبقي القابل للإرجاع (${formatQty(src.returnable_qty)})`,
           )
         }
       }
@@ -229,6 +250,7 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
       description="مربوط محاسبياً بالفاتورة والدفعة الأصلية لعكس التكلفة والربح بدقة تامة."
       maxWidthClass="max-w-2xl"
       hasUnsavedChanges={hasUnsavedChanges}
+      isSaving={createMutation.isPending}
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -381,14 +403,43 @@ export function ReturnFormModal({ tab, onClose, onSaved }: ReturnFormModalProps)
               <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
                 اختر {tab === 'sales_return' ? 'التاجر' : 'المورد'} أولاً لعرض فواتيره القابلة للإرجاع.
               </p>
+            ) : returnableQuery.isError ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+                <span>تعذر تحميل الفواتير القابلة للإرجاع — تحقق من الاتصال بالخادم.</span>
+                <button
+                  type="button"
+                  onClick={() => void returnableQuery.refetch()}
+                  className="rounded border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-800"
+                >
+                  إعادة المحاولة
+                </button>
+              </div>
             ) : returnableQuery.isLoading ? (
               <p className="text-xs text-slate-500">جاري جلب الفواتير القابلة للإرجاع...</p>
-            ) : returnableInvoices.length === 0 ? (
+            ) : returnableInvoices.length === 0 && !debouncedInvSearch ? (
               <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 لا توجد فواتير معتمدة بها كميات متبقية قابلة للإرجاع لهذا الطرف.
               </p>
             ) : (
               <>
+                <TextInputField
+                  id="ret_inv_search"
+                  label="ابحث برقم الفاتورة الأصلية (إن كانت كثيرة)"
+                  compact
+                  value={invoiceSearch}
+                  onChange={setInvoiceSearch}
+                  placeholder="مثال: 000012"
+                />
+                {hasMoreInvoices ? (
+                  <p className="text-[11px] text-amber-800">يُعرض أحدث 100 فاتورة — استخدم البحث أعلاه للوصول لباقي الفواتير.</p>
+                ) : null}
+                {Object.keys(fieldErrors).length > 0 ? (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                    {Object.values(fieldErrors).map((m, i) => (
+                      <p key={i}>• {m}</p>
+                    ))}
+                  </div>
+                ) : null}
                 <SelectField
                   id="ret_original_inv"
                   label="الفاتورة الأصلية"

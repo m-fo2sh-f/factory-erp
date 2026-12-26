@@ -8,6 +8,8 @@ use App\Modules\Auth\Actions\SeedFactoryOwnerAction;
 use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
 use App\Modules\Catalog\Services\EloquentItemPriceReader;
+use App\Modules\Factory\Console\CheckSecurityCommand;
+use App\Modules\Factory\Console\CleanupIdempotencyKeysCommand;
 use App\Modules\Factory\Console\MigrateFactoriesCommand;
 use App\Modules\Factory\Console\ReconcileFactoriesCommand;
 use App\Modules\Factory\Console\SeedDemoFactoriesCommand;
@@ -41,6 +43,7 @@ use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Payments\Services\PaymentRecorderService;
 use App\Modules\Purchases\Contracts\PurchasePriceReaderInterface;
 use App\Modules\Purchases\Services\EloquentPurchasePriceReader;
+use App\Modules\Returns\Console\RepairLegacyReturnCogsCommand;
 use App\Modules\Sales\Contracts\SalesPriceReaderInterface;
 use App\Modules\Sales\Services\EloquentSalesPriceReader;
 use App\Modules\Settings\Actions\GetFactorySettingsAction;
@@ -107,6 +110,9 @@ class AppServiceProvider extends ServiceProvider
                 SeedFactoriesCommand::class,
                 SeedDemoFactoriesCommand::class,
                 ReconcileFactoriesCommand::class,
+                CleanupIdempotencyKeysCommand::class,
+                CheckSecurityCommand::class,
+                RepairLegacyReturnCogsCommand::class,
             ]);
         }
     }

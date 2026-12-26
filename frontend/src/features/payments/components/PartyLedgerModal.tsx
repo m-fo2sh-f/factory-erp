@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, Printer, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
@@ -62,6 +62,7 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
     kind: 'clear' | 'bounce' | 'cancel_payment'
     id: number
   } | null>(null)
+  const payKeyRef = useRef<{ sig: string; key: string } | null>(null)
   const [waGenerating, setWaGenerating] = useState(false)
   const [waShareData, setWaShareData] = useState<{
     pages: StatementPageAsset[]
@@ -103,22 +104,24 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
     ])
 
   const createPay = useMutation({
-    mutationFn: () =>
-      apiClient.post(
-        '/payments',
-        {
-          party_id: party.id,
-          kind: method === 'discount' ? 'discount' : 'payment',
-          method,
-          amount: amount.trim(),
-          payment_date: paymentDate,
-          due_date: method === 'cheque' ? dueDate : null,
-          cheque_number: method === 'cheque' ? chequeNumber.trim() || null : null,
-          notes: notes.trim() || null,
-        },
-        { headers: { 'Idempotency-Key': createIdempotencyKey() } },
-      ),
+    mutationFn: () => {
+      const payload = {
+        party_id: party.id,
+        kind: method === 'discount' ? 'discount' : 'payment',
+        method,
+        amount: amount.trim(),
+        payment_date: paymentDate,
+        due_date: method === 'cheque' ? dueDate : null,
+        cheque_number: method === 'cheque' ? chequeNumber.trim() || null : null,
+        notes: notes.trim() || null,
+      }
+      const sig = JSON.stringify(payload)
+      const key = payKeyRef.current?.sig === sig ? payKeyRef.current.key : createIdempotencyKey()
+      payKeyRef.current = { sig, key }
+      return apiClient.post('/payments', payload, { headers: { 'Idempotency-Key': key } })
+    },
     onSuccess: async () => {
+      payKeyRef.current = null
       await refresh()
       setAmount('')
       setNotes('')
@@ -132,7 +135,11 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
             : 'تم تسجيل الحركة وتحديث الرصيد بنجاح',
       })
     },
-    onError: (err) => setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تسجيل الدفعة') }),
+    onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) payKeyRef.current = null
+      setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تسجيل الدفعة') })
+    },
   })
 
   const clearCheque = useMutation({
@@ -253,12 +260,17 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const bal = getPartyBalanceDisplay(party.type, ledgerQuery.data?.closing_balance ?? party.current_balance)
   const pendingCheques = chequesQuery.data ?? []
 
+  const hasUnsavedPayment = Boolean(amount.trim() || notes.trim() || chequeNumber.trim() || dueDate.trim())
+  const isBusy = createPay.isPending || clearCheque.isPending || bounceCheque.isPending || cancelPayment.isPending
+
   return (
     <ModalDialog
       title={`كشف حساب ودفعات: ${party.name}`}
       description={`إجمالي الحساب: ${bal.formattedAbs} جنيه (${bal.formalCaption})`}
       maxWidthClass="max-w-3xl"
       hideHeaderOnPrint
+      hasUnsavedChanges={hasUnsavedPayment}
+      isSaving={isBusy}
       onClose={onClose}
     >
       {ledgerQuery.data ? (

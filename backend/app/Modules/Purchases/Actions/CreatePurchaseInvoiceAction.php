@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\Purchases\Actions;
 
-use App\Modules\Auth\Models\User;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
@@ -15,6 +14,7 @@ use App\Modules\Purchases\Services\PurchaseInvoiceLinePreparer;
 use App\Modules\Purchases\Services\PurchaseInvoiceWriter;
 use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +50,7 @@ final class CreatePurchaseInvoiceAction
             $supplierRef = StringNormalizer::nullableTrim($data['supplier_invoice_ref'] ?? null);
 
             DatePolicyGuard::assertAllowed($invoiceDate, 'invoice_date');
-            $actorRole = (string) (User::query()->whereKey($userId)->value('role') ?? 'owner');
+            $actorRole = RoleResolver::forUserId($userId);
 
             // Lock ordering step 1: parties
             $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();

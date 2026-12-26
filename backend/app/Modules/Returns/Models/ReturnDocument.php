@@ -22,6 +22,7 @@ class ReturnDocument extends Model
         'total_amount',
         'refunded_amount',
         'status',
+        'cancelled_at',
         'is_legacy',
         'legacy_reason',
         'notes',

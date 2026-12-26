@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { PaginatedWithSummaryEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
@@ -53,6 +53,7 @@ export function ExpensesPage() {
   const [amount, setAmount] = useState('')
   const [notes, setNotes] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const query = useQuery({
     queryKey: ['expenses', factoryKey, filterCat, filterFrom, filterTo],
@@ -80,20 +81,30 @@ export function ExpensesPage() {
     ])
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      apiClient.post('/expenses', {
+    mutationFn: () => {
+      const payload = {
         expense_date: expenseDate,
         category,
         description: description.trim(),
         amount: amount.trim(),
         notes: notes.trim() || null,
-      }),
+      }
+      const sig = JSON.stringify(payload)
+      const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key }
+      return apiClient.post('/expenses', payload, { headers: { 'Idempotency-Key': key } })
+    },
     onSuccess: async () => {
+      submitKeyRef.current = null
       await invalidate()
       setModalOpen(false)
       setBanner('تم تسجيل المصروف بنجاح')
     },
-    onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ المصروف')),
+    onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
+      setFormError(extractApiErrorMessage(err, 'تعذر حفظ المصروف'))
+    },
   })
 
   const cancelMutation = useMutation({
@@ -239,7 +250,12 @@ export function ExpensesPage() {
       )}
 
       {modalOpen ? (
-        <ModalDialog title="تسجيل مصروف جديد" onClose={() => setModalOpen(false)}>
+        <ModalDialog
+          title="تسجيل مصروف جديد"
+          hasUnsavedChanges={Boolean(description.trim() || amount.trim() || notes.trim())}
+          isSaving={createMutation.isPending}
+          onClose={() => setModalOpen(false)}
+        >
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError ? <AlertBanner variant="error" message={formError} /> : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

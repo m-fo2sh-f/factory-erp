@@ -25,6 +25,7 @@ final class UpdateFactorySettingsRequest extends FormRequest
             'address' => ['nullable', 'string', 'max:255'],
             'invoice_footer_notes' => ['nullable', 'string', 'max:1000'],
             'period_closed_through' => ['nullable', 'date_format:Y-m-d'],
+            'reopen_reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 

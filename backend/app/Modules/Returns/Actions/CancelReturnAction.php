@@ -36,7 +36,9 @@ final class CancelReturnAction
             if ($doc->status === 'cancelled') {
                 throw ValidationException::withMessages(['return' => ['تم إلغاء هذا المرتجع مسبقاً']]);
             }
+            $today = now()->toDateString();
             DatePolicyGuard::assertPeriodOpenForCancel($doc->return_date->format('Y-m-d'), 'return');
+            DatePolicyGuard::assertAllowed($today, 'return');
 
             $lines = $doc->items()->orderBy('id')->get();
             Party::query()->where('id', $doc->party_id)->lockForUpdate()->firstOrFail();
@@ -93,8 +95,6 @@ final class CancelReturnAction
                 }
             }
 
-            $today = now()->toDateString();
-
             $this->partyLedger->appendEntry(
                 partyId: (int) $doc->party_id,
                 entryType: 'reversal',
@@ -116,7 +116,7 @@ final class CancelReturnAction
                 originalWasAddition: true,
             );
 
-            $doc->update(['status' => 'cancelled']);
+            $doc->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'return.cancelled',

@@ -1,10 +1,11 @@
-﻿# Al-Tantawy Factory ERP — Versioned Release-to-Live with Pre-Backup, Migrations, Health Check & Rollback
+﻿# Al-Tantawy Factory ERP — Maintenance-Window Release-to-Live with Automatic Code Rollback & Atomic RELEASE.json
 param(
-    [string]$RepoRoot   = (Split-Path -Parent $PSScriptRoot),
-    [string]$LiveRoot   = "C:\tantawi",
-    [string]$BackupRoot = "C:\TantawiBackups",
-    [string]$RollbackTo = "",
-    [switch]$SkipBackup
+    [string]$RepoRoot      = (Split-Path -Parent $PSScriptRoot),
+    [string]$LiveRoot      = "C:\tantawi",
+    [string]$BackupRoot    = "C:\TantawiBackups",
+    [string]$RollbackTo    = "",
+    [switch]$SkipBackup,
+    [switch]$AllowDevBackup
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,11 +27,20 @@ function Invoke-RobocopyChecked([string]$Src, [string]$Dst, [string[]]$ExtraArgs
     }
 }
 
-function Restart-TantawiServices {
+function Stop-TantawiServices {
+    foreach ($svcName in @("TantawiWeb", "TantawiPHP")) {
+        $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -eq "Running") {
+            Stop-Service -Name $svcName -Force
+        }
+    }
+}
+
+function Start-TantawiServices {
     foreach ($svcName in @("TantawiPHP", "TantawiWeb")) {
         $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-        if ($svc) {
-            Restart-Service -Name $svcName -Force
+        if ($svc -and $svc.Status -ne "Running") {
+            Start-Service -Name $svcName
         }
     }
     Start-Sleep -Seconds 2
@@ -44,22 +54,27 @@ function Assert-Health {
     Write-Host "Health checks PASSED (/up=200, /api/v1/factories=200)" -ForegroundColor Green
 }
 
-if ($RollbackTo -ne "") {
-    if (-not (Test-Path $RollbackTo)) { throw "مجلد الرجوع غير موجود: $RollbackTo" }
-    Write-Host "جاري الرجوع إلى النسخة: $RollbackTo ..." -ForegroundColor Yellow
+function Restore-CodeSnapshot([string]$SnapshotDir) {
+    Write-Host "جاري التراجع التلقائي للكود من: $SnapshotDir ..." -ForegroundColor Yellow
     foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "frontend-dist", "deploy")) {
-        $src = Join-Path $RollbackTo $sub
+        $src = Join-Path $SnapshotDir $sub
         if (Test-Path $src) {
             Invoke-RobocopyChecked $src (Join-Path $LiveRoot $sub)
         }
     }
-    $rbScripts = Join-Path $RollbackTo "scripts"
+    $rbScripts = Join-Path $SnapshotDir "scripts"
     if (Test-Path $rbScripts) {
         Invoke-RobocopyChecked $rbScripts (Join-Path $LiveRoot "scripts") @("/XF", "backup-config.ps1", "enable-remote-ready.ps1")
     }
     $phpExe = Find-PhpExe
     & $phpExe (Join-Path $LiveRoot "backend\artisan") optimize:clear | Out-Null
-    Restart-TantawiServices
+    Start-TantawiServices
+}
+
+if ($RollbackTo -ne "") {
+    if (-not (Test-Path $RollbackTo)) { throw "مجلد الرجوع غير موجود: $RollbackTo" }
+    Stop-TantawiServices
+    Restore-CodeSnapshot $RollbackTo
     Assert-Health
     Write-Host "تم الرجوع بنجاح إلى $RollbackTo" -ForegroundColor Green
     exit 0
@@ -67,25 +82,38 @@ if ($RollbackTo -ne "") {
 
 $Version = if (Test-Path (Join-Path $RepoRoot "VERSION")) {
     (Get-Content (Join-Path $RepoRoot "VERSION") -Raw).Trim()
-} else { "1.1.0" }
+} else { "1.2.0" }
 $Stamp = Get-Date -Format "yyyy-MM-dd_HHmmss"
 $RollbackDir = Join-Path $BackupRoot "releases\rollback_${Version}_${Stamp}"
+$ReleaseFile = Join-Path $LiveRoot "RELEASE.json"
+$MaintenanceFlag = Join-Path $LiveRoot "MAINTENANCE.flag"
+$codeSynced = $false
 
 Write-Host "=== إطلاق إصدار Tantawi ERP v$Version إلى $LiveRoot ===" -ForegroundColor Cyan
 
+# Require elevated Admin ONLY if services exist and cannot be controlled
+$phpSvc = Get-Service -Name "TantawiPHP" -ErrorAction SilentlyContinue
+if ($phpSvc) {
+    $isAdmin = ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) {
+        throw "يتطلب النشر الكامل (إيقاف/إعادة تشغيل الخدمات وإصدار RELEASE.json) تشغيل PowerShell بصلاحية Administrator."
+    }
+}
+
 # 1. Pre-release encrypted backup
 if (-not $SkipBackup) {
-    $backupScript = Join-Path $LiveRoot "scripts\backup-tantawi.ps1"
-    if (-not (Test-Path $backupScript)) { $backupScript = Join-Path $RepoRoot "scripts\backup-tantawi.ps1" }
-    Write-Host "1/6 أخذ نسخة احتياطية قبل التحديث..."
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $backupScript -AppRoot $LiveRoot -BackupRoot $BackupRoot
+    $backupScript = Join-Path $RepoRoot "scripts\backup-tantawi.ps1"
+    Write-Host "1/7 أخذ نسخة احتياطية قبل التحديث..."
+    $bkArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $backupScript, "-AppRoot", $LiveRoot, "-BackupRoot", $BackupRoot)
+    if ($AllowDevBackup) { $bkArgs += "-AllowWeakPasswordForDev" }
+    & powershell @bkArgs
     if ($LASTEXITCODE -ne 0) {
         throw "فشل الباك أب قبل النشر — تم إلغاء التحديث لحماية البيانات."
     }
 }
 
-# 2. Save rollback snapshot of live code (never touches .env or storage or backup-config.ps1)
-Write-Host "2/6 حفظ نقطة رجوع للكود الحالي في $RollbackDir ..."
+# 2. Save rollback snapshot of live code
+Write-Host "2/7 حفظ نقطة رجوع للكود الحالي في $RollbackDir ..."
 New-Item -ItemType Directory -Force -Path $RollbackDir | Out-Null
 foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "frontend-dist", "deploy")) {
     $src = Join-Path $LiveRoot $sub
@@ -95,8 +123,8 @@ foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\d
 }
 Invoke-RobocopyChecked (Join-Path $LiveRoot "scripts") (Join-Path $RollbackDir "scripts") @("/XF", "backup-config.ps1", "enable-remote-ready.ps1")
 
-# 3. Build React frontend
-Write-Host "3/6 بناء واجهة React..."
+# 3. Build React frontend (via npm.cmd to avoid PS1 wrapper bugs)
+Write-Host "3/7 بناء واجهة React..."
 Push-Location (Join-Path $RepoRoot "frontend")
 try {
     & npm.cmd run build
@@ -105,38 +133,64 @@ try {
     Pop-Location
 }
 
-# 4. Sync backend code, frontend-dist, deploy, scripts, VERSION (preserving .env, storage, vendor, live-only configs)
-Write-Host "4/6 مزامنة الملفات إلى $LiveRoot ..."
-foreach ($sub in @("app", "routes", "config", "database", "bootstrap")) {
-    Invoke-RobocopyChecked (Join-Path $RepoRoot "backend\$sub") (Join-Path $LiveRoot "backend\$sub") @("/XD", "cache")
+try {
+    # 4. Enter maintenance window (stop web/php cleanly before syncing & migrating)
+    Write-Host "4/7 فتح نافذة صيانة وإيقاف الخدمات مؤقتاً..."
+    "Deploying v$Version at $(Get-Date -Format o)" | Set-Content -Path $MaintenanceFlag -Encoding UTF8
+    Stop-TantawiServices
+
+    # 5. Sync code atomically (preserving .env, storage, vendor, live-only configs)
+    Write-Host "5/7 مزامنة الملفات إلى $LiveRoot ..."
+    foreach ($sub in @("app", "routes", "config", "database", "bootstrap")) {
+        Invoke-RobocopyChecked (Join-Path $RepoRoot "backend\$sub") (Join-Path $LiveRoot "backend\$sub") @("/XD", "cache")
+    }
+    Copy-Item -Path (Join-Path $RepoRoot "VERSION") -Destination (Join-Path $LiveRoot "VERSION") -Force
+    Invoke-RobocopyChecked (Join-Path $RepoRoot "frontend\dist") (Join-Path $LiveRoot "frontend-dist")
+    Invoke-RobocopyChecked (Join-Path $RepoRoot "deploy") (Join-Path $LiveRoot "deploy")
+    Invoke-RobocopyChecked (Join-Path $RepoRoot "scripts") (Join-Path $LiveRoot "scripts") @("/XF", "backup-config.ps1", "enable-remote-ready.ps1")
+    $codeSynced = $true
+
+    # 6. Migrations + cache clear + start services
+    Write-Host "6/7 تطبيق Migrations وتنظيف الكاش وتشغيل الخدمات..."
+    $phpExe = Find-PhpExe
+    $artisan = Join-Path $LiveRoot "backend\artisan"
+    & $phpExe $artisan optimize:clear
+    if ($LASTEXITCODE -ne 0) { throw "فشل optimize:clear" }
+    & $phpExe $artisan factories:migrate
+    if ($LASTEXITCODE -ne 0) { throw "فشل factories:migrate" }
+    Start-TantawiServices
+
+    # 7. Health checks & reconciliation BEFORE writing atomic RELEASE.json
+    Write-Host "7/7 فحص الصحة والمطابقة..."
+    Assert-Health
+    & $phpExe $artisan factories:reconcile
+    if ($LASTEXITCODE -ne 0) { throw "فشل factories:reconcile بعد النشر" }
+
+    $tmpRelease = "$ReleaseFile.tmp"
+    @{
+        version      = $Version
+        deployed_at  = (Get-Date).ToString("o")
+        rollback_dir = $RollbackDir
+        health_ok    = $true
+        reconcile_ok = $true
+    } | ConvertTo-Json | Set-Content -Path $tmpRelease -Encoding UTF8
+    Move-Item -Path $tmpRelease -Destination $ReleaseFile -Force
+
+    if (Test-Path $MaintenanceFlag) { Remove-Item -Path $MaintenanceFlag -Force -ErrorAction SilentlyContinue }
+    Write-Host "تم إطلاق الإصدار v$Version بنجاح كامل وكتابة RELEASE.json!" -ForegroundColor Green
+} catch {
+    Write-Host "فشل النشر: $($_.Exception.Message)" -ForegroundColor Red
+    if ($codeSynced) {
+        Write-Host "بدء التراجع التلقائي للكود..." -ForegroundColor Yellow
+        try {
+            Restore-CodeSnapshot $RollbackDir
+            Write-Host "تم التراجع التلقائي للكود. تحذير: إذا كانت Migration قد طُبّقت جزئياً فاستعد قاعدة البيانات من أحدث باك أب قبلي عبر restore-tantawi.ps1!" -ForegroundColor Yellow
+        } catch {
+            Write-Host "فشل التراجع التلقائي أيضاً: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    } else {
+        Start-TantawiServices
+    }
+    if (Test-Path $MaintenanceFlag) { Remove-Item -Path $MaintenanceFlag -Force -ErrorAction SilentlyContinue }
+    exit 1
 }
-Copy-Item -Path (Join-Path $RepoRoot "VERSION") -Destination (Join-Path $LiveRoot "VERSION") -Force
-Invoke-RobocopyChecked (Join-Path $RepoRoot "frontend\dist") (Join-Path $LiveRoot "frontend-dist")
-Invoke-RobocopyChecked (Join-Path $RepoRoot "deploy") (Join-Path $LiveRoot "deploy")
-Invoke-RobocopyChecked (Join-Path $RepoRoot "scripts") (Join-Path $LiveRoot "scripts") @("/XF", "backup-config.ps1", "enable-remote-ready.ps1")
-
-# 5. Migrate both factory databases & clear caches
-Write-Host "5/6 تطبيق Migrations على قاعدتي المصنعين وتنظيف الكاش..."
-$phpExe = Find-PhpExe
-$artisan = Join-Path $LiveRoot "backend\artisan"
-& $phpExe $artisan optimize:clear
-if ($LASTEXITCODE -ne 0) { throw "فشل optimize:clear" }
-& $phpExe $artisan factories:migrate
-if ($LASTEXITCODE -ne 0) { throw "فشل factories:migrate — يمكنك الرجوع باستخدام: -RollbackTo `"$RollbackDir`"" }
-
-# 6. Restart services, run health checks & ledger/stock reconciliation
-Write-Host "6/6 إعادة تشغيل الخدمات والتحقق من السلامة..."
-Restart-TantawiServices
-Assert-Health
-& $phpExe $artisan factories:reconcile
-if ($LASTEXITCODE -ne 0) {
-    throw "فشل factories:reconcile بعد النشر — راجع المخرجات فوراً!"
-}
-
-@{
-    version      = $Version
-    deployed_at  = (Get-Date).ToString("o")
-    rollback_dir = $RollbackDir
-} | ConvertTo-Json | Set-Content -Path (Join-Path $LiveRoot "RELEASE.json") -Encoding UTF8
-
-Write-Host "تم إطلاق الإصدار v$Version بنجاح تام! نقطة الرجوع: $RollbackDir" -ForegroundColor Green

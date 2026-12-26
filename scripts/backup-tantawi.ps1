@@ -1,33 +1,34 @@
-﻿# Al-Tantawy Factory ERP — Automated Encrypted Backup (Local + Google Drive + Optional Telegram)
-# Run daily via Windows Task Scheduler (e.g., 14:00 & 22:00)
+﻿# Al-Tantawy Factory ERP — Strict Encrypted Backup (Local + Google Drive + Optional Telegram)
+# Separates local / encrypted / integrity / remote_db / remote_photos / telegram status strictly.
+# Never logs overall_ok=true when encryption policy or required remote upload fails!
 
 param(
     [string]$AppRoot          = "C:\tantawi",
     [string]$BackupRoot       = "C:\TantawiBackups",
     [string]$ConfigFile       = "C:\tantawi\scripts\backup-config.ps1",
-    [switch]$AllowUnencrypted
+    [switch]$AllowWeakPasswordForDev
 )
 
 $ErrorActionPreference = "Stop"
 
-# Defaults (override in C:\tantawi\scripts\backup-config.ps1 — never commit real secrets!)
 $DbHost               = "127.0.0.1"
 $DbPort               = 3306
 $DbUser               = "root"
 $DbPassword           = ""
 $Databases            = @("tantawi_factory_1", "tantawi_factory_2")
-$ArchivePassword      = ""           # Set a strong password (12+ chars) for 7-Zip AES-256 encryption
+$ArchivePassword      = ""
 $KeepDays             = 30
-$RcloneRemote         = ""           # Example: "drive:TantawiBackups"
-$TelegramToken        = ""           # Optional bot token from @BotFather
-$TelegramChatId       = ""           # Optional group/owner chat ID
-$RequireRemoteSuccess = $true        # Fail loudly if configured remote upload fails
+$RcloneRemote         = ""
+$TelegramToken        = ""
+$TelegramChatId       = ""
+$RequireRemoteSuccess = $true
 
 if (Test-Path $ConfigFile) {
     . $ConfigFile
 }
 
-$Timestamp  = Get-Date -Format "yyyy-MM-dd_HHmm"
+# Collision-safe timestamp including seconds + short PID suffix
+$Timestamp  = "$(Get-Date -Format 'yyyy-MM-dd_HHmmss')_$PID"
 $DbOutDir   = Join-Path $BackupRoot "db"
 $WorkDir    = Join-Path $BackupRoot "_tmp_$Timestamp"
 $LogFile    = Join-Path $BackupRoot "backup.log"
@@ -37,21 +38,23 @@ $AlertFile  = Join-Path $BackupRoot "BACKUP_ALERT.txt"
 New-Item -ItemType Directory -Force -Path $DbOutDir, $WorkDir | Out-Null
 
 $status = [ordered]@{
-    timestamp        = (Get-Date).ToString("o")
-    local_ok         = $false
-    encrypted_ok     = $false
-    encryption_algo  = "none"
-    archive_file     = $null
-    archive_size_kb  = 0
-    photos_count     = 0
-    rclone_configured = ($RcloneRemote -ne "")
-    rclone_db_ok     = $null
-    rclone_photos_ok = $null
+    timestamp           = (Get-Date).ToString("o")
+    local_ok            = $false
+    encrypted_ok        = $false
+    integrity_ok        = $false
+    password_policy_ok  = $false
+    encryption_algo     = "none"
+    archive_file        = $null
+    archive_size_kb     = 0
+    photos_count        = 0
+    rclone_configured   = ($RcloneRemote -ne "")
+    rclone_db_ok        = $null
+    rclone_photos_ok    = $null
     telegram_configured = ($TelegramToken -ne "" -and $TelegramChatId -ne "")
-    telegram_ok      = $null
-    overall_ok       = $false
-    warnings         = @()
-    errors           = @()
+    telegram_ok         = $null
+    overall_ok          = $false
+    warnings            = @()
+    errors              = @()
 }
 
 function Write-Log([string]$Message) {
@@ -61,10 +64,12 @@ function Write-Log([string]$Message) {
 }
 
 function Save-Status {
-    $status | ConvertTo-Json -Depth 4 | Set-Content -Path $StatusFile -Encoding UTF8
+    $tmpStatus = "$StatusFile.tmp"
+    $status | ConvertTo-Json -Depth 4 | Set-Content -Path $tmpStatus -Encoding UTF8
+    Move-Item -Path $tmpStatus -Destination $StatusFile -Force
     if (-not $status.overall_ok) {
         $alertLines = @(
-            "تنبيه فشل أو نقص في النسخ الاحتياطي لمصنع الطنطاوي",
+            "تنبيه فشل أو عدم اكتمال النسخ الاحتياطي لمصنع الطنطاوي",
             "التاريخ: $($status.timestamp)",
             "الأخطاء:"
         ) + ($status.errors | ForEach-Object { "- $_" })
@@ -79,8 +84,6 @@ function Find-DumpTool {
     if ($found) { return $found.FullName }
     $cmd = Get-Command mariadb-dump, mysqldump -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($cmd) { return $cmd.Source }
-    $laragon = Get-ChildItem "C:\laragon\bin\mysql\*\bin\mysqldump.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($laragon) { return $laragon.FullName }
     throw "لم يتم العثور على أداة mariadb-dump أو mysqldump."
 }
 
@@ -95,8 +98,30 @@ function Find-7Zip {
 try {
     Write-Log "بدء النسخ الاحتياطي..."
     $DumpExe = Find-DumpTool
+    $SevenZip = Find-7Zip
 
-    # 1. Dump both factory databases safely (consistent snapshot, no table lock)
+    # Enforce strict password policy BEFORE creating any unencrypted/weak archive
+    $isPlaceholder = ($ArchivePassword -match "CHANGE_ME")
+    if ($ArchivePassword -eq "" -or $isPlaceholder) {
+        throw "كلمة مرور تشفير الأرشيف ArchivePassword مفقودة أو افتراضية — تم رفض إنشاء نسخة غير آمنة."
+    }
+    if (-not $SevenZip) {
+        throw "7-Zip غير مثبت — تم إلغاء النسخ لمنع حفظ ملف غير مشفّر."
+    }
+    if ($ArchivePassword.Length -lt 12) {
+        $policyMsg = "سياسة الإنتاج ترفض كلمة مرور تشفير أرشيف أقصر من 12 حرفاً (يجب تدويرها لكلمة مرور 16+ حرفاً وحفظها خارج الجهاز)."
+        $status.password_policy_ok = $false
+        if (-not $AllowWeakPasswordForDev) {
+            $status.errors += $policyMsg
+        } else {
+            $status.warnings += "$policyMsg (تم السماح مؤقتاً بوضع -AllowWeakPasswordForDev)."
+        }
+        Write-Log "تحذير سياسة أمان: $policyMsg"
+    } else {
+        $status.password_policy_ok = $true
+    }
+
+    # 1. Dump both factory databases safely & verify non-empty SQL containing CREATE TABLE
     foreach ($db in $Databases) {
         $sqlFile = Join-Path $WorkDir "$db.sql"
         $argsList = @(
@@ -110,79 +135,58 @@ try {
             "--result-file=$sqlFile",
             $db
         )
-        if ($DbPassword -ne "") {
-            $env:MYSQL_PWD = $DbPassword
-        }
+        if ($DbPassword -ne "") { $env:MYSQL_PWD = $DbPassword }
         & $DumpExe @argsList
-        if ($LASTEXITCODE -ne 0) {
-            throw "فشل تفريغ قاعدة البيانات $db (exit code $LASTEXITCODE)"
-        }
+        $dumpExit = $LASTEXITCODE
         $env:MYSQL_PWD = ""
-        Write-Log "تم تفريغ قاعدة البيانات: $db"
+        if ($dumpExit -ne 0) {
+            throw "فشل تفريغ قاعدة البيانات $db (exit code $dumpExit)"
+        }
+        if (-not (Test-Path $sqlFile) -or (Get-Item $sqlFile).Length -lt 256) {
+            throw "ملف تفريغ قاعدة البيانات $db فارغ أو تالف."
+        }
+        Write-Log "تم تفريغ قاعدة البيانات: $db ($([Math]::Round((Get-Item $sqlFile).Length / 1KB, 1)) KB)"
     }
 
-    # 2. Enforce encryption policy & compress
-    $SevenZip = Find-7Zip
-    if ($ArchivePassword -ne "" -and $ArchivePassword.Length -lt 12) {
-        $warnMsg = "تحذير أمني: كلمة مرور تشفير الأرشيف قصيرة (أقل من 12 حرفاً) — يُنصح بتدويرها لكلمة مرور قوية."
-        $status.warnings += $warnMsg
-        Write-Log $warnMsg
-    }
-
-    if ($ArchivePassword -eq "" -and -not $AllowUnencrypted) {
-        throw "لم تُضبط كلمة مرور تشفير الأرشيف ArchivePassword — تم إيقاف النسخ لمنع حفظ نسخة غير مشفرة."
-    }
-    if (-not $SevenZip -and $ArchivePassword -ne "") {
-        throw "تم ضبط باسورد تشفير الباك أب لكن 7-Zip غير مثبت — تم إلغاء النسخ لتجنب رفع ملف غير مشفّر."
-    }
-
+    # 2. Compress with AES-256 + encrypted filenames (-mhe=on)
     $envFile = Join-Path $AppRoot "backend\.env"
     $filesToArchive = @("$WorkDir\*.sql")
-    if ($SevenZip -and $ArchivePassword -ne "" -and (Test-Path $envFile)) {
+    if (Test-Path $envFile) {
         Copy-Item -Path $envFile -Destination (Join-Path $WorkDir "backend.env.bak") -Force
         $filesToArchive += (Join-Path $WorkDir "backend.env.bak")
     }
 
-    if ($SevenZip) {
-        $archivePath = Join-Path $DbOutDir "tantawi-db-$Timestamp.7z"
-        $zipArgs = @("a", "-t7z", "-mx=7", $archivePath) + $filesToArchive
-        if ($ArchivePassword -ne "") {
-            $zipArgs += "-p$ArchivePassword"
-            $zipArgs += "-mhe=on"
-        }
-        & $SevenZip @zipArgs | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "فشل ضغط ملف الباك أب باستخدام 7-Zip." }
-        $status.encrypted_ok = ($ArchivePassword -ne "")
-        $status.encryption_algo = if ($ArchivePassword -ne "") { "7zAES-256+mhe" } else { "none" }
-    } else {
-        $archivePath = Join-Path $DbOutDir "tantawi-db-$Timestamp.zip"
-        Compress-Archive -Path "$WorkDir\*.sql" -DestinationPath $archivePath -Force
-        $status.encrypted_ok = $false
-        $status.warnings += "7-Zip غير مثبت — تم إنشاء ملف ZIP غير مشفر."
-        Write-Log "تحذير: 7-Zip غير مثبت — تم إنشاء ملف ZIP غير مشفر."
-    }
+    $archivePath = Join-Path $DbOutDir "tantawi-db-$Timestamp.7z"
+    $zipArgs = @("a", "-t7z", "-mx=7", $archivePath, "-p$ArchivePassword", "-mhe=on") + $filesToArchive
+    & $SevenZip @zipArgs | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "فشل ضغط/تشفير ملف الباك أب باستخدام 7-Zip." }
+    $status.encrypted_ok = $true
+    $status.encryption_algo = "7zAES-256+mhe"
+
+    # 3. Verify archive integrity immediately with 7z test
+    & $SevenZip t $archivePath "-p$ArchivePassword" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "فشل اختبار سلامة الأرشيف المشفر (7z t)." }
+    $status.integrity_ok = $true
 
     Remove-Item -Path $WorkDir -Recurse -Force
     $sizeKB = [Math]::Round((Get-Item $archivePath).Length / 1KB, 1)
     $status.local_ok = $true
     $status.archive_file = (Split-Path $archivePath -Leaf)
     $status.archive_size_kb = $sizeKB
-    Write-Log "تم إنشاء ملف الباك أب: $($status.archive_file) ($sizeKB KB)"
+    Write-Log "تم إنشاء والتحقق من الأرشيف المشفر: $($status.archive_file) ($sizeKB KB)"
 
-    # 3. Local retention (always keep at least the latest 7 archives)
+    # 4. Local retention (always keep at least latest 10 archives)
     $cutoff = (Get-Date).AddDays(-$KeepDays)
     $allArchives = Get-ChildItem -Path $DbOutDir -File | Sort-Object LastWriteTime -Descending
-    $allArchives | Select-Object -Skip 7 | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force
+    $allArchives | Select-Object -Skip 10 | Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force
 
-    # 4. Upload encrypted DB + incremental photos to Google Drive via rclone
+    # 5. Off-device upload via rclone
     $RcloneExe = Join-Path $AppRoot "runtime\rclone\rclone.exe"
     if ($RcloneRemote -ne "") {
         if (-not (Test-Path $RcloneExe)) {
-            $errMsg = "RcloneRemote مضبوط لكن rclone.exe غير موجود في $RcloneExe"
             $status.rclone_db_ok = $false
             $status.rclone_photos_ok = $false
-            $status.errors += $errMsg
-            Write-Log "خطأ: $errMsg"
+            $status.errors += "RcloneRemote مضبوط لكن rclone.exe غير موجود في $RcloneExe"
         } else {
             Write-Log "جاري رفع الداتابيز إلى $RcloneRemote/db ..."
             & $RcloneExe copy $archivePath "$RcloneRemote/db" --quiet
@@ -192,64 +196,59 @@ try {
             } else {
                 $status.rclone_db_ok = $false
                 $status.errors += "فشل رفع الداتابيز على Google Drive (exit code $LASTEXITCODE)"
-                Write-Log "خطأ: تعذر رفع الداتابيز على Google Drive (exit code $LASTEXITCODE)."
             }
 
             $attachmentsDir = Join-Path $AppRoot "backend\storage\app\private"
             if (Test-Path $attachmentsDir) {
                 $localPhotos = @(Get-ChildItem -Path $attachmentsDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" })
                 $status.photos_count = $localPhotos.Count
-                Write-Log "جاري مزامنة الصور الجديدة ($($localPhotos.Count) صورة محلية) إلى $RcloneRemote/photos ..."
+                Write-Log "جاري مزامنة الصور ($($localPhotos.Count) صورة محلية) إلى $RcloneRemote/photos ..."
                 & $RcloneExe copy $attachmentsDir "$RcloneRemote/photos" --ignore-existing --exclude ".gitignore" --quiet
                 if ($LASTEXITCODE -eq 0) {
                     $status.rclone_photos_ok = $true
-                    Write-Log "تمت مزامنة الصور على Google Drive بنجاح."
                 } else {
                     $status.rclone_photos_ok = $false
                     $status.errors += "فشل مزامنة الصور على Google Drive (exit code $LASTEXITCODE)"
-                    Write-Log "خطأ: تعذر مزامنة الصور على Google Drive (exit code $LASTEXITCODE)."
                 }
             } else {
                 $status.rclone_photos_ok = $true
             }
         }
+    } elseif ($RequireRemoteSuccess) {
+        $status.errors += "لم يتم إعداد نسخة سحابية خارج الجهاز (RcloneRemote فارغ)."
     }
 
-    # 5. Optional Telegram Bot notification with encrypted DB archive
+    # 6. Optional Telegram copy
     if ($TelegramToken -ne "" -and $TelegramChatId -ne "") {
         $fileSizeMB = (Get-Item $archivePath).Length / 1MB
         if ($fileSizeMB -lt 48) {
             $caption = "باك أب مصنع الطنطاوي - $(Get-Date -Format 'dd/MM/yyyy HH:mm') ($sizeKB KB)"
             $uri = "https://api.telegram.org/bot$TelegramToken/sendDocument"
             & curl.exe -s -S --fail -F "chat_id=$TelegramChatId" -F "caption=$caption" -F "document=@$archivePath" $uri | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                $status.telegram_ok = $true
-                Write-Log "تم إرسال نسخة الداتابيز إلى تليجرام."
-            } else {
-                $status.telegram_ok = $false
+            $status.telegram_ok = ($LASTEXITCODE -eq 0)
+            if (-not $status.telegram_ok) {
                 $status.errors += "فشل إرسال نسخة الداتابيز إلى تليجرام (exit code $LASTEXITCODE)"
-                Write-Log "خطأ: فشل إرسال نسخة الداتابيز إلى تليجرام (exit code $LASTEXITCODE)."
             }
         } else {
             $status.telegram_ok = $false
-            $status.warnings += "حجم ملف الداتابيز تجاوز 48MB ولم يُرسل لتليجرام."
-            Write-Log "تحذير: حجم ملف الداتابيز تجاوز 48MB ولم يُرسل لتليجرام."
+            $status.warnings += "حجم الأرشيف تجاوز 48MB ولم يُرسل لتليجرام."
         }
     }
 
-    $remoteFailed = ($status.rclone_configured -and (-not $status.rclone_db_ok -or -not $status.rclone_photos_ok)) -or
-                    ($status.telegram_configured -and -not $status.telegram_ok)
+    $remoteOk = (-not $status.rclone_configured -or ($status.rclone_db_ok -and $status.rclone_photos_ok)) -and
+                (-not $status.telegram_configured -or $status.telegram_ok)
+    $policyOk = $status.password_policy_ok -or $AllowWeakPasswordForDev
 
-    if (-not $status.local_ok -or ($RequireRemoteSuccess -and $remoteFailed)) {
+    if (-not $status.local_ok -or -not $status.encrypted_ok -or -not $status.integrity_ok -or -not $policyOk -or ($RequireRemoteSuccess -and (-not $remoteOk -or -not $status.rclone_configured))) {
         $status.overall_ok = $false
         Save-Status
-        Write-Log "انتهى النسخ الاحتياطي بحالة غير مكتملة — راجع BACKUP_ALERT.txt و backup-status.json."
+        Write-Log "انتهى النسخ الاحتياطي بحالة غير مكتملة/غير معتمدة — راجع BACKUP_ALERT.txt و backup-status.json."
         exit 1
     }
 
     $status.overall_ok = $true
     Save-Status
-    Write-Log "انتهى النسخ الاحتياطي بنجاح كامل (local=$($status.local_ok), encrypted=$($status.encrypted_ok), rclone_db=$($status.rclone_db_ok), rclone_photos=$($status.rclone_photos_ok))."
+    Write-Log "انتهى النسخ الاحتياطي بنجاح كامل ومُتحقق منه."
 } catch {
     $status.errors += $_.Exception.Message
     $status.overall_ok = $false

@@ -5,6 +5,7 @@
 - `Accept: application/json`
 - `X-Factory: factory_1 | factory_2` *(إلزامي على مسارات المصنع، بما فيها `/auth/login`)*
 - `Authorization: Bearer <token>` *(لكل المسارات المحمية)*
+- `Idempotency-Key: <unique-key-8-to-128-chars>` *(إلزامي في `POST` لجميع العمليات المالية والإنتاجية والإلغاءات ورفع المرفقات — يرجع `422` عند الغياب و`409` عند إعادة الاستخدام بحمولة مختلفة أو طلب قيد التنفيذ)*
 
 ## 2. شكل الاستجابة الموحد (Standard Envelope)
 
@@ -52,6 +53,8 @@
 - `GET /api/v1/settings` — قراءة إعدادات المصنع الحالي.
 - `PUT /api/v1/settings` — تحديث بيانات المصنع المطبوعة (الاسم، الوصف، العنوان، التليفونات، تذييل الفاتورة).
 - `PUT /api/v1/settings/password` — تغيير كلمة المرور.
+- `GET/POST/PUT /api/v1/auth/users` — إدارة المستخدمين والأدوار (`owner` فقط، كلمة مرور `>= 10` أحرف، يمنع إيقاف آخر مالك نشط).
+- `GET /api/v1/audit-logs` — سجل التدقيق (`owner` فقط).
 
 ### البيانات الأساسية (Branch 2)
 - `GET/POST/PUT /api/v1/items` & `GET /api/v1/items/{id}` (تتضمن `stock_lots` النشطة + تاريخ آخر أسعار التوريد والبيع).
@@ -80,6 +83,8 @@
 - `POST /api/v1/payments/{id}/cancel` — إلغاء دفعة أو خصم مسجل بقيد عكسي.
 - `GET /api/v1/parties/{id}/ledger` — كشف الحساب الزمني بالفلتر التاريخي (`from`, `to`) مع الرصيد الافتتاحي والختامي.
 - `GET/POST /api/v1/returns` & `POST /api/v1/returns/{id}/cancel`
+- `GET /api/v1/returns/returnable-invoices?search=...` — الفواتير القابلة للإرجاع مع `meta.has_more`.
+- `GET /api/v1/returns/supplier-lots?party_id=...&item_id=...` — دفعات المورد لإثبات مرتجع الشراء التاريخي (`original_lot_id`).
 - `GET/POST /api/v1/expenses` & `POST /api/v1/expenses/{id}/cancel`
 - `GET /api/v1/analytics/summary?from=...&to=...` — إحصائيات المدة + النواقص + الشيكات القريبة + أرصدة التجار والموردين.
 

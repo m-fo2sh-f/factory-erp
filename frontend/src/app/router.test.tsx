@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { apiClient } from '../shared/api/client'
 import * as authApi from '../features/auth/api/authApi'
 import { AuthProvider } from '../features/auth/context/AuthContext'
 import { AppRouter } from './router'
@@ -39,6 +40,27 @@ describe('AppRouter and Auth hydration', () => {
     window.localStorage.clear()
     window.sessionStorage.clear()
     vi.clearAllMocks()
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          from: '2026-12-01',
+          to: '2026-12-26',
+          net_sales: '0.00',
+          net_purchases: '0.00',
+          expenses: '0.00',
+          cogs: '0.00',
+          gross_profit: '0.00',
+          net_profit: '0.00',
+          receivables: '0.00',
+          payables: '0.00',
+          low_stock_items: [],
+          pending_cheques: [],
+          top_creditors: [],
+          top_debtors: [],
+        },
+      },
+    })
   })
 
   it('redirects unauthenticated visitors to Arabic login screen', async () => {

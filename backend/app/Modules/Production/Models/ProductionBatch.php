@@ -20,6 +20,7 @@ class ProductionBatch extends Model
         'unit_cost',
         'batch_date',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

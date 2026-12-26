@@ -15,6 +15,7 @@ class Expense extends Model
         'description',
         'amount',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

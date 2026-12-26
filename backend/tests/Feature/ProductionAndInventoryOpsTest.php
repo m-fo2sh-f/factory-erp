@@ -8,6 +8,7 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
@@ -192,6 +193,8 @@ final class ProductionAndInventoryOpsTest extends TestCase
         $switcher->useFactory('factory_1');
         $this->app->make(StockBucketServiceInterface::class)
             ->receiveDamaged((int) $thread['id'], '5.000', '25.00', 'test', 1, 1);
+        $this->app->make(DamagedLotLedgerService::class)
+            ->receiveLot((int) $thread['id'], 'test', 1, '5.000', '25.00', '2026-12-22');
 
         $this->withFactory1()->postJson('/api/v1/stock-adjustments', [
             'item_id' => $thread['id'],

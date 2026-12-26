@@ -7,6 +7,7 @@ import { EmptyState } from '../../../shared/components/EmptyState'
 import { FilterTabs } from '../../../shared/components/FilterTabs'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SearchInput } from '../../../shared/components/SearchInput'
+import { useDebouncedValue } from '../../../shared/hooks/useDebouncedValue'
 import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { PURCHASE_STATUS_LABELS, type PurchaseInvoiceStatus } from '../../purchases/types'
@@ -21,6 +22,7 @@ export function SalesSection() {
 
   const [statusTab, setStatusTab] = useState<'all' | PurchaseInvoiceStatus>('all')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 250)
   const [page, setPage] = useState(1)
   const [banner, setBanner] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -30,12 +32,12 @@ export function SalesSection() {
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   const listQuery = useQuery({
-    queryKey: ['sales-invoices', factoryKey, { status: statusTab, search: search.trim(), page }],
+    queryKey: ['sales-invoices', factoryKey, { status: statusTab, search: debouncedSearch, page }],
     queryFn: ({ signal }) =>
       fetchSalesInvoices(
         {
           status: statusTab === 'all' ? undefined : statusTab,
-          search: search.trim() || undefined,
+          search: debouncedSearch || undefined,
           page,
           per_page: 25,
         },

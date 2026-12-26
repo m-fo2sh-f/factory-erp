@@ -172,32 +172,33 @@ final class CreateStockAdjustmentAction
             }
 
             if ($type === 'repair_to_normal') {
-                // Consume damaged lots FIFO to preserve exact cost; Analytics credits repair_to_normal to avoid double counting.
-                $damagedOut = $this->damagedLots->consumeFifo($item->id, $inputQty);
-                $effectiveCost = $damagedOut['consumed'] !== []
-                    ? $damagedOut['weighted_unit_cost']
-                    : $unitCost;
-                $totalCost = $damagedOut['consumed'] !== []
-                    ? $damagedOut['total_cost']
-                    : DecimalMath::mul($inputQty, $unitCost, DecimalMath::MONEY_SCALE);
-                $damagedAfter = DecimalMath::subQty($damagedBefore, $inputQty);
-
+                // Consume damaged lots FIFO with exact allocation rows (no unlotted silent zero pull!).
                 $adj = StockAdjustment::query()->create([
                     'adjustment_number' => $adjNumber,
                     'item_id' => $item->id,
                     'stock_bucket' => 'damaged',
                     'adjustment_type' => $type,
                     'system_qty_before' => $damagedBefore,
-                    'actual_qty_after' => $damagedAfter,
+                    'actual_qty_after' => DecimalMath::subQty($damagedBefore, $inputQty),
                     'diff_qty' => '-'.$inputQty,
-                    'unit_cost' => $effectiveCost,
-                    'total_cost' => $totalCost,
+                    'unit_cost' => '0.0000',
+                    'total_cost' => '0.00',
                     'party_id' => null,
                     'adjustment_date' => $date,
                     'status' => 'posted',
                     'notes' => $notes ?? 'إصلاح توالف وإعادتها للمخزن السليم',
                     'created_by' => $userId,
                 ]);
+
+                $damagedOut = $this->damagedLots->consumeFifo(
+                    itemId: $item->id,
+                    quantity: $inputQty,
+                    allocatableType: 'stock_adjustment',
+                    allocatableId: $adj->id,
+                );
+                $effectiveCost = $damagedOut['weighted_unit_cost'];
+                $totalCost = $damagedOut['total_cost'];
+                $adj->update(['unit_cost' => $effectiveCost, 'total_cost' => $totalCost]);
 
                 $this->stockBuckets->issueDamaged(
                     itemId: $item->id,
@@ -236,20 +237,16 @@ final class CreateStockAdjustmentAction
             }
 
             // damaged_writeoff: cost was already expensed when damaged return arrived (no COGS reversal on damaged return).
-            // Record total_cost = 0.00 so Analytics never double-counts the loss!
-            $damagedOut = $this->damagedLots->consumeFifo($item->id, $inputQty);
-            $refCost = $damagedOut['consumed'] !== [] ? $damagedOut['weighted_unit_cost'] : $unitCost;
-            $damagedAfter = DecimalMath::subQty($damagedBefore, $inputQty);
-
+            // Record total_cost = 0.00 so Analytics never double-counts the loss; still allocate exact damaged lot!
             $adj = StockAdjustment::query()->create([
                 'adjustment_number' => $adjNumber,
                 'item_id' => $item->id,
                 'stock_bucket' => 'damaged',
                 'adjustment_type' => $type,
                 'system_qty_before' => $damagedBefore,
-                'actual_qty_after' => $damagedAfter,
+                'actual_qty_after' => DecimalMath::subQty($damagedBefore, $inputQty),
                 'diff_qty' => '-'.$inputQty,
-                'unit_cost' => $refCost,
+                'unit_cost' => '0.0000',
                 'total_cost' => '0.00',
                 'party_id' => null,
                 'adjustment_date' => $date,
@@ -257,6 +254,15 @@ final class CreateStockAdjustmentAction
                 'notes' => $notes ?? 'إعدام توالف غير قابلة للإصلاح (التكلفة محمّلة مسبقاً عند المرتجع)',
                 'created_by' => $userId,
             ]);
+
+            $damagedOut = $this->damagedLots->consumeFifo(
+                itemId: $item->id,
+                quantity: $inputQty,
+                allocatableType: 'stock_adjustment',
+                allocatableId: $adj->id,
+            );
+            $refCost = $damagedOut['weighted_unit_cost'];
+            $adj->update(['unit_cost' => $refCost]);
 
             $this->stockBuckets->issueDamaged(
                 itemId: $item->id,

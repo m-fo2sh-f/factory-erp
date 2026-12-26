@@ -24,7 +24,9 @@ final class CancelProductionBatchAction
     {
         return DB::transaction(function () use ($batchId, $userId): ProductionBatch {
             $batch = ProductionBatch::query()->where('id', $batchId)->lockForUpdate()->firstOrFail();
-            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'batch');
+            $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($batch->batch_date->format('Y-m-d'), 'batch');
+            DatePolicyGuard::assertAllowed($today, 'batch');
             if ($batch->status === 'cancelled') {
                 throw ValidationException::withMessages([
                     'batch' => ['تم إلغاء إذن التقفيل هذا مسبقاً'],
@@ -62,7 +64,7 @@ final class CancelProductionBatchAction
                 );
             }
 
-            $batch->update(['status' => 'cancelled']);
+            $batch->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'production.cancelled',

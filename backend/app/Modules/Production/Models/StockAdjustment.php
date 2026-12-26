@@ -24,6 +24,7 @@ class StockAdjustment extends Model
         'party_id',
         'adjustment_date',
         'status',
+        'cancelled_at',
         'notes',
         'created_by',
     ];

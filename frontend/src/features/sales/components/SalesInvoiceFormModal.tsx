@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
+import { createIdempotencyKey, extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
@@ -67,7 +67,8 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
   const queryClient = useQueryClient()
   const { factoryKey } = useAuth()
   const priceSeq = useRef(0)
-  const submitKeyRef = useRef<string | null>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const [partyId, setPartyId] = useState(copyFrom ? String(copyFrom.party_id) : '')
   const [partyLabel, setPartyLabel] = useState(copyFrom ? copyFrom.trader_name : '')
@@ -154,39 +155,39 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
 
   const createMutation = useMutation({
     mutationFn: () => {
-      const idemKey = submitKeyRef.current ?? createIdempotencyKey()
-      submitKeyRef.current = idemKey
       const cleanPackages = normalizeDigitsToAscii(packagesCount).trim()
-      return createSalesInvoiceRequest(
-        {
-          party_id: Number(partyId),
-          invoice_date: invoiceDate,
-          packages_count: cleanPackages ? Number(cleanPackages) : null,
-          discount: discount.trim() || '0.00',
-          paid_amount: paidAmount.trim() || '0.00',
-          payment_method: paymentMethod,
-          ...(hasCheque && chequeAmount.trim()
-            ? {
-                cheque_amount: chequeAmount.trim(),
-                cheque_number: chequeNumber.trim() || null,
-                cheque_due_date: chequeDueDate || null,
-              }
-            : {}),
-          notes: notes.trim() || null,
-          items: lines.map((l) => ({
-            item_id: Number(l.item_id),
-            stock_bucket: l.stock_bucket,
-            quantity: l.quantity.trim(),
-            ...(l.total_pieces && l.total_pieces > 0 ? { total_pieces: l.total_pieces } : {}),
-            price_mode: l.price_mode,
-            unit_price: l.unit_price.trim(),
-          })),
-        },
-        idemKey,
-      )
+      const payload = {
+        party_id: Number(partyId),
+        invoice_date: invoiceDate,
+        packages_count: cleanPackages ? Number(cleanPackages) : null,
+        discount: discount.trim() || '0.00',
+        paid_amount: paidAmount.trim() || '0.00',
+        payment_method: paymentMethod,
+        ...(hasCheque && chequeAmount.trim()
+          ? {
+              cheque_amount: chequeAmount.trim(),
+              cheque_number: chequeNumber.trim() || null,
+              cheque_due_date: chequeDueDate || null,
+            }
+          : {}),
+        notes: notes.trim() || null,
+        items: lines.map((l) => ({
+          item_id: Number(l.item_id),
+          stock_bucket: l.stock_bucket,
+          quantity: l.quantity.trim(),
+          ...(l.total_pieces && l.total_pieces > 0 ? { total_pieces: l.total_pieces } : {}),
+          price_mode: l.price_mode,
+          unit_price: l.unit_price.trim(),
+        })),
+      }
+      const sig = JSON.stringify(payload)
+      const idemKey = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key: idemKey }
+      return createSalesInvoiceRequest(payload, idemKey)
     },
     onSuccess: async (saved) => {
       submitKeyRef.current = null
+      setFieldErrors({})
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales-invoices', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
@@ -197,7 +198,10 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
       onSaved(saved)
     },
     onError: (err) => {
-      submitKeyRef.current = null
+      // Preserve Idempotency-Key across ambiguous network drops/timeouts so retry never duplicates the invoice!
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
+      setFieldErrors(extractApiFieldErrors(err))
       setFormError(extractApiErrorMessage(err, 'تعذر حفظ فاتورة البيع'))
     },
   })
@@ -275,10 +279,18 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
       description="اختر وضع الإدخال صراحةً (بالقطعة أو بالدستة) — في وضع الدستة يمكنك كتابة 7.5 = 90 قطعة مباشرة."
       maxWidthClass="max-w-3xl"
       hasUnsavedChanges={hasUnsavedChanges}
+      isSaving={createMutation.isPending}
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {formError ? <AlertBanner variant="error" message={formError} /> : null}
+        {Object.keys(fieldErrors).length > 1 ? (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            {Object.values(fieldErrors).map((m, i) => (
+              <p key={i}>• {m}</p>
+            ))}
+          </div>
+        ) : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <PartySearchSelect
             id="sales_trader"

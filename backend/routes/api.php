@@ -3,6 +3,7 @@
 use App\Modules\Analytics\Controllers\AnalyticsSummaryController;
 use App\Modules\Attachments\Controllers\AttachmentsController;
 use App\Modules\Auth\Controllers\AuthSessionsController;
+use App\Modules\Auth\Controllers\AuthUsersController;
 use App\Modules\Auth\Controllers\LoginController;
 use App\Modules\Auth\Controllers\LogoutController;
 use App\Modules\Auth\Controllers\MeController;
@@ -44,6 +45,7 @@ use App\Modules\Sales\Controllers\CancelSalesInvoiceController;
 use App\Modules\Sales\Controllers\ListSalesInvoicesController;
 use App\Modules\Sales\Controllers\ShowSalesInvoiceController;
 use App\Modules\Sales\Controllers\StoreSalesInvoiceController;
+use App\Modules\Settings\Controllers\AuditLogsController;
 use App\Modules\Settings\Controllers\ShowSettingsController;
 use App\Modules\Settings\Controllers\UpdateSettingsController;
 use Illuminate\Support\Facades\Route;
@@ -61,6 +63,14 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/auth/sessions', [AuthSessionsController::class, 'index'])
                 ->middleware('role:owner');
             Route::delete('/auth/sessions/{sessionId}', [AuthSessionsController::class, 'destroy'])
+                ->middleware('role:owner');
+            Route::get('/auth/users', [AuthUsersController::class, 'index'])
+                ->middleware('role:owner');
+            Route::post('/auth/users', [AuthUsersController::class, 'store'])
+                ->middleware('role:owner');
+            Route::put('/auth/users/{user}', [AuthUsersController::class, 'update'])
+                ->middleware('role:owner');
+            Route::get('/audit-logs', [AuditLogsController::class, 'index'])
                 ->middleware('role:owner');
 
             Route::get('/settings', ShowSettingsController::class);
@@ -84,48 +94,49 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/parties/{party}/ledger', PartyLedgerStatementController::class);
 
             Route::get('/payments', ListPaymentsController::class);
-            Route::post('/payments', StorePaymentController::class)->middleware('idempotent');
-            Route::post('/payments/{payment}/clear', ClearPaymentController::class)->middleware(['idempotent', 'role:owner']);
-            Route::post('/payments/{payment}/bounce', BouncePaymentController::class)->middleware(['idempotent', 'role:owner']);
-            Route::post('/payments/{payment}/cancel', CancelPaymentController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/payments', StorePaymentController::class)->middleware('idempotent:required');
+            Route::post('/payments/{payment}/clear', ClearPaymentController::class)->middleware(['idempotent:required', 'role:owner']);
+            Route::post('/payments/{payment}/bounce', BouncePaymentController::class)->middleware(['idempotent:required', 'role:owner']);
+            Route::post('/payments/{payment}/cancel', CancelPaymentController::class)->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/returns/returnable-invoices', [ReturnsController::class, 'returnableInvoices']);
+            Route::get('/returns/supplier-lots', [ReturnsController::class, 'supplierLots']);
             Route::get('/returns', [ReturnsController::class, 'index']);
-            Route::post('/returns', [ReturnsController::class, 'store'])->middleware('idempotent');
-            Route::post('/returns/{return}/cancel', [ReturnsController::class, 'cancel'])->middleware(['idempotent', 'role:owner']);
+            Route::post('/returns', [ReturnsController::class, 'store'])->middleware('idempotent:required');
+            Route::post('/returns/{return}/cancel', [ReturnsController::class, 'cancel'])->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/expenses', [ExpensesController::class, 'index']);
-            Route::post('/expenses', [ExpensesController::class, 'store'])->middleware('idempotent');
-            Route::post('/expenses/{expense}/cancel', [ExpensesController::class, 'cancel'])->middleware(['idempotent', 'role:owner']);
+            Route::post('/expenses', [ExpensesController::class, 'store'])->middleware('idempotent:required');
+            Route::post('/expenses/{expense}/cancel', [ExpensesController::class, 'cancel'])->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/analytics/summary', AnalyticsSummaryController::class);
 
             Route::get('/attachments', [AttachmentsController::class, 'index']);
-            Route::post('/attachments', [AttachmentsController::class, 'store']);
+            Route::post('/attachments', [AttachmentsController::class, 'store'])->middleware('idempotent:required');
             Route::get('/attachments/{attachment}/file', [AttachmentsController::class, 'file']);
-            Route::delete('/attachments/{attachment}', [AttachmentsController::class, 'destroy']);
+            Route::delete('/attachments/{attachment}', [AttachmentsController::class, 'destroy'])->middleware('role:owner');
 
             Route::get('/purchase-invoices', ListPurchaseInvoicesController::class);
-            Route::post('/purchase-invoices', StorePurchaseInvoiceController::class)->middleware('idempotent');
+            Route::post('/purchase-invoices', StorePurchaseInvoiceController::class)->middleware('idempotent:required');
             Route::get('/purchase-invoices/{purchaseInvoice}', ShowPurchaseInvoiceController::class);
-            Route::post('/purchase-invoices/{purchaseInvoice}/cancel', CancelPurchaseInvoiceController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/purchase-invoices/{purchaseInvoice}/cancel', CancelPurchaseInvoiceController::class)->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/sales-invoices', ListSalesInvoicesController::class);
-            Route::post('/sales-invoices', StoreSalesInvoiceController::class)->middleware('idempotent');
+            Route::post('/sales-invoices', StoreSalesInvoiceController::class)->middleware('idempotent:required');
             Route::get('/sales-invoices/{salesInvoice}', ShowSalesInvoiceController::class);
-            Route::post('/sales-invoices/{salesInvoice}/cancel', CancelSalesInvoiceController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/sales-invoices/{salesInvoice}/cancel', CancelSalesInvoiceController::class)->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/production-batches', ListProductionBatchesController::class);
-            Route::post('/production-batches', StoreProductionBatchController::class)->middleware('idempotent');
-            Route::post('/production-batches/{productionBatch}/cancel', CancelProductionBatchController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/production-batches', StoreProductionBatchController::class)->middleware('idempotent:required');
+            Route::post('/production-batches/{productionBatch}/cancel', CancelProductionBatchController::class)->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/shop-floor-issues', ListShopFloorIssuesController::class);
-            Route::post('/shop-floor-issues', StoreShopFloorIssueController::class)->middleware('idempotent');
-            Route::post('/shop-floor-issues/{shopFloorIssue}/cancel', CancelShopFloorIssueController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/shop-floor-issues', StoreShopFloorIssueController::class)->middleware('idempotent:required');
+            Route::post('/shop-floor-issues/{shopFloorIssue}/cancel', CancelShopFloorIssueController::class)->middleware(['idempotent:required', 'role:owner']);
 
             Route::get('/stock-adjustments', ListStockAdjustmentsController::class);
-            Route::post('/stock-adjustments', StoreStockAdjustmentController::class)->middleware(['idempotent', 'role:owner']);
-            Route::post('/stock-adjustments/{stockAdjustment}/cancel', CancelStockAdjustmentController::class)->middleware(['idempotent', 'role:owner']);
+            Route::post('/stock-adjustments', StoreStockAdjustmentController::class)->middleware(['idempotent:required', 'role:owner']);
+            Route::post('/stock-adjustments/{stockAdjustment}/cancel', CancelStockAdjustmentController::class)->middleware(['idempotent:required', 'role:owner']);
         });
     });
 });

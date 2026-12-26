@@ -12,6 +12,7 @@ use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Returns\Models\ReturnItem;
 use App\Modules\Returns\Requests\StoreReturnRequest;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Support\Db\SqlLikeEscaper;
 use App\Support\Http\ApiResponse;
 use App\Support\Math\DecimalMath;
 use Illuminate\Http\JsonResponse;
@@ -74,20 +75,28 @@ final class ReturnsController
         $validated = $request->validate([
             'type' => ['required', 'string', 'in:sales_return,purchase_return'],
             'party_id' => ['required', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:80'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $type = (string) $validated['type'];
         $partyId = (int) $validated['party_id'];
+        $search = isset($validated['search']) ? trim((string) $validated['search']) : '';
+        $perPage = (int) ($validated['per_page'] ?? 100);
 
         if ($type === 'sales_return') {
-            $invoices = SalesInvoice::query()
+            $query = SalesInvoice::query()
                 ->with('items.item:id,code,name,unit')
                 ->where('party_id', $partyId)
                 ->where('status', 'posted')
                 ->orderByDesc('invoice_date')
-                ->orderByDesc('id')
-                ->limit(100)
-                ->get();
+                ->orderByDesc('id');
+            if ($search !== '') {
+                $pattern = SqlLikeEscaper::contains($search);
+                $query->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
+            }
+            $totalMatching = (clone $query)->count();
+            $invoices = $query->limit($perPage)->get();
 
             $lineIds = $invoices->flatMap(static fn (SalesInvoice $inv) => $inv->items->pluck('id'))->all();
             $returnedMap = [];
@@ -142,17 +151,28 @@ final class ReturnsController
                 ];
             })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
 
-            return ApiResponse::success($payload);
+            return response()->json([
+                'success' => true,
+                'data' => $payload,
+                'meta' => [
+                    'has_more' => $totalMatching > $perPage,
+                    'total_matching' => $totalMatching,
+                ],
+            ]);
         }
 
-        $invoices = PurchaseInvoice::query()
+        $pQuery = PurchaseInvoice::query()
             ->with('items.item:id,code,name,unit')
             ->where('party_id', $partyId)
             ->where('status', 'posted')
             ->orderByDesc('invoice_date')
-            ->orderByDesc('id')
-            ->limit(100)
-            ->get();
+            ->orderByDesc('id');
+        if ($search !== '') {
+            $pattern = SqlLikeEscaper::contains($search);
+            $pQuery->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$pattern]);
+        }
+        $totalMatching = (clone $pQuery)->count();
+        $invoices = $pQuery->limit($perPage)->get();
 
         $lineIds = $invoices->flatMap(static fn (PurchaseInvoice $inv) => $inv->items->pluck('id'))->all();
         $returnedMap = [];
@@ -219,7 +239,45 @@ final class ReturnsController
             ];
         })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
 
-        return ApiResponse::success($payload);
+        return response()->json([
+            'success' => true,
+            'data' => $payload,
+            'meta' => [
+                'has_more' => $totalMatching > $perPage,
+                'total_matching' => $totalMatching,
+            ],
+        ]);
+    }
+
+    public function supplierLots(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'party_id' => ['required', 'integer', 'min:1'],
+            'item_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $query = StockLot::query()
+            ->with('item:id,code,name,unit')
+            ->where('party_id', (int) $validated['party_id'])
+            ->where('remaining_qty', '>', 0)
+            ->orderByDesc('received_date')
+            ->orderByDesc('id');
+        if (! empty($validated['item_id'])) {
+            $query->where('item_id', (int) $validated['item_id']);
+        }
+
+        $lots = $query->limit(100)->get()->map(static fn (StockLot $lot): array => [
+            'id' => $lot->id,
+            'item_id' => $lot->item_id,
+            'item_name' => $lot->item?->name,
+            'item_unit' => $lot->item?->unit,
+            'unit_cost' => DecimalMath::cost((string) $lot->unit_cost),
+            'remaining_qty' => DecimalMath::qty((string) $lot->remaining_qty),
+            'received_date' => $lot->received_date->format('Y-m-d'),
+            'notes' => $lot->notes,
+        ])->values()->all();
+
+        return ApiResponse::success($lots);
     }
 
     public function store(StoreReturnRequest $request, CreateReturnAction $action): JsonResponse

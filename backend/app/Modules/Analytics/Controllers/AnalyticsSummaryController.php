@@ -39,30 +39,71 @@ final class AnalyticsSummaryController
             ? (string) $validated['to']
             : now()->toDateString();
 
-        // Exact MySQL DECIMAL fixed-point aggregates (zero PHP row hydration)
+        $periodActive = static function ($q) use ($from, $to): void {
+            $q->whereBetween('invoice_date', [$from, $to])
+                ->where(static function ($sub): void {
+                    $sub->where('status', 'posted')
+                        ->orWhere(static function ($c): void {
+                            $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                        });
+                });
+        };
+
+        // Exact MySQL DECIMAL fixed-point aggregates with period-preserving cancellation reversals.
+        // Cancelling a Jan invoice in Feb keeps Jan intact and posts the reversal in Feb.
         $salesAgg = SalesInvoice::query()
-            ->where('status', 'posted')
-            ->whereBetween('invoice_date', [$from, $to])
+            ->where($periodActive)
             ->selectRaw('COALESCE(SUM(total_amount), 0) AS gross_sales, COALESCE(SUM(total_cogs), 0) AS total_cogs')
+            ->first();
+        $salesCancelAgg = SalesInvoice::query()
+            ->where('status', 'cancelled')
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(total_amount), 0) AS rev_sales, COALESCE(SUM(total_cogs), 0) AS rev_cogs')
             ->first();
 
         $returnsAgg = ReturnDocument::query()
-            ->where('status', 'posted')
             ->whereBetween('return_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                    });
+            })
             ->selectRaw("
                 COALESCE(SUM(CASE WHEN type = 'sales_return' THEN total_amount ELSE 0 END), 0) AS sales_returns,
                 COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total_amount ELSE 0 END), 0) AS purchase_returns
+            ")
+            ->first();
+        $returnsCancelAgg = ReturnDocument::query()
+            ->where('status', 'cancelled')
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN type = 'sales_return' THEN total_amount ELSE 0 END), 0) AS rev_sales_returns,
+                COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total_amount ELSE 0 END), 0) AS rev_purchase_returns
             ")
             ->first();
 
         // Reverse COGS ONLY for good-condition sales returns that re-entered sellable stock
         $goodReturnCogsAgg = ReturnItem::query()
             ->join('returns', 'returns.id', '=', 'return_items.return_id')
-            ->where('returns.status', 'posted')
             ->where('returns.type', 'sales_return')
             ->where('return_items.condition', 'good')
             ->whereBetween('returns.return_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('returns.status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('returns.status', 'cancelled')->whereNotNull('returns.cancelled_at');
+                    });
+            })
             ->selectRaw('COALESCE(SUM(return_items.cogs_amount), 0) AS good_return_cogs')
+            ->first();
+        $goodReturnCogsCancelAgg = ReturnItem::query()
+            ->join('returns', 'returns.id', '=', 'return_items.return_id')
+            ->where('returns.type', 'sales_return')
+            ->where('return_items.condition', 'good')
+            ->where('returns.status', 'cancelled')
+            ->whereBetween('returns.cancelled_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(return_items.cogs_amount), 0) AS rev_good_return_cogs')
             ->first();
 
         // Settlement discounts recorded in payments (kind = 'discount')
@@ -79,17 +120,33 @@ final class AnalyticsSummaryController
         // Indirect material consumption (shop-floor thread/supply issues)
         $shopFloorAgg = ShopFloorIssueItem::query()
             ->join('shop_floor_issues', 'shop_floor_issues.id', '=', 'shop_floor_issue_items.shop_floor_issue_id')
-            ->where('shop_floor_issues.status', 'posted')
             ->whereBetween('shop_floor_issues.issue_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('shop_floor_issues.status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('shop_floor_issues.status', 'cancelled')->whereNotNull('shop_floor_issues.cancelled_at');
+                    });
+            })
             ->selectRaw('COALESCE(SUM(shop_floor_issue_items.total_cost), 0) AS total_cost')
+            ->first();
+        $shopFloorCancelAgg = ShopFloorIssueItem::query()
+            ->join('shop_floor_issues', 'shop_floor_issues.id', '=', 'shop_floor_issue_items.shop_floor_issue_id')
+            ->where('shop_floor_issues.status', 'cancelled')
+            ->whereBetween('shop_floor_issues.cancelled_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(shop_floor_issue_items.total_cost), 0) AS rev_cost')
             ->first();
 
         // Net inventory shrinkage/loss from count corrections & damaged write-offs.
         // Repairing damaged returns back into healthy stock recovers previously expensed cost (zero double counting).
         $adjustmentsAgg = StockAdjustment::query()
-            ->where('status', 'posted')
             ->whereIn('adjustment_type', ['count_correction', 'damaged_writeoff', 'repair_to_normal'])
             ->whereBetween('adjustment_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                    });
+            })
             ->selectRaw("
                 COALESCE(SUM(CASE
                     WHEN adjustment_type = 'damaged_writeoff' THEN total_cost
@@ -100,17 +157,45 @@ final class AnalyticsSummaryController
                 END), 0) AS net_shrinkage
             ")
             ->first();
+        $adjustmentsCancelAgg = StockAdjustment::query()
+            ->where('status', 'cancelled')
+            ->whereIn('adjustment_type', ['count_correction', 'damaged_writeoff', 'repair_to_normal'])
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw("
+                COALESCE(SUM(CASE
+                    WHEN adjustment_type = 'damaged_writeoff' THEN total_cost
+                    WHEN adjustment_type = 'repair_to_normal' THEN -total_cost
+                    WHEN adjustment_type = 'count_correction' AND diff_qty < 0 THEN total_cost
+                    WHEN adjustment_type = 'count_correction' AND diff_qty > 0 THEN -total_cost
+                    ELSE 0
+                END), 0) AS rev_shrinkage
+            ")
+            ->first();
 
         $purchasesAgg = PurchaseInvoice::query()
-            ->where('status', 'posted')
-            ->whereBetween('invoice_date', [$from, $to])
+            ->where($periodActive)
             ->selectRaw('COALESCE(SUM(total_amount), 0) AS gross_purchases')
+            ->first();
+        $purchasesCancelAgg = PurchaseInvoice::query()
+            ->where('status', 'cancelled')
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(total_amount), 0) AS rev_purchases')
             ->first();
 
         $expensesAgg = Expense::query()
-            ->where('status', 'posted')
             ->whereBetween('expense_date', [$from, $to])
+            ->where(static function ($sub): void {
+                $sub->where('status', 'posted')
+                    ->orWhere(static function ($c): void {
+                        $c->where('status', 'cancelled')->whereNotNull('cancelled_at');
+                    });
+            })
             ->selectRaw('COALESCE(SUM(amount), 0) AS total_expenses')
+            ->first();
+        $expensesCancelAgg = Expense::query()
+            ->where('status', 'cancelled')
+            ->whereBetween('cancelled_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(amount), 0) AS rev_expenses')
             ->first();
 
         $balancesAgg = Party::query()
@@ -122,17 +207,44 @@ final class AnalyticsSummaryController
             ")
             ->first();
 
-        $grossSales = DecimalMath::money((string) ($salesAgg?->gross_sales ?? '0'));
-        $salesCogs = DecimalMath::money((string) ($salesAgg?->total_cogs ?? '0'));
-        $goodReturnCogs = DecimalMath::money((string) ($goodReturnCogsAgg?->good_return_cogs ?? '0'));
-        $salesReturns = DecimalMath::money((string) ($returnsAgg?->sales_returns ?? '0'));
+        $grossSales = DecimalMath::subMoney(
+            DecimalMath::money((string) ($salesAgg?->gross_sales ?? '0')),
+            DecimalMath::money((string) ($salesCancelAgg?->rev_sales ?? '0')),
+        );
+        $salesCogs = DecimalMath::subMoney(
+            DecimalMath::money((string) ($salesAgg?->total_cogs ?? '0')),
+            DecimalMath::money((string) ($salesCancelAgg?->rev_cogs ?? '0')),
+        );
+        $goodReturnCogs = DecimalMath::subMoney(
+            DecimalMath::money((string) ($goodReturnCogsAgg?->good_return_cogs ?? '0')),
+            DecimalMath::money((string) ($goodReturnCogsCancelAgg?->rev_good_return_cogs ?? '0')),
+        );
+        $salesReturns = DecimalMath::subMoney(
+            DecimalMath::money((string) ($returnsAgg?->sales_returns ?? '0')),
+            DecimalMath::money((string) ($returnsCancelAgg?->rev_sales_returns ?? '0')),
+        );
         $salesDiscounts = DecimalMath::money((string) ($discountsAgg?->sales_discounts ?? '0'));
         $purchaseDiscounts = DecimalMath::money((string) ($discountsAgg?->purchase_discounts ?? '0'));
-        $grossPurchases = DecimalMath::money((string) ($purchasesAgg?->gross_purchases ?? '0'));
-        $purchaseReturns = DecimalMath::money((string) ($returnsAgg?->purchase_returns ?? '0'));
-        $expenses = DecimalMath::money((string) ($expensesAgg?->total_expenses ?? '0'));
-        $shopFloorCost = DecimalMath::money((string) ($shopFloorAgg?->total_cost ?? '0'));
-        $shrinkageCost = DecimalMath::money((string) ($adjustmentsAgg?->net_shrinkage ?? '0'));
+        $grossPurchases = DecimalMath::subMoney(
+            DecimalMath::money((string) ($purchasesAgg?->gross_purchases ?? '0')),
+            DecimalMath::money((string) ($purchasesCancelAgg?->rev_purchases ?? '0')),
+        );
+        $purchaseReturns = DecimalMath::subMoney(
+            DecimalMath::money((string) ($returnsAgg?->purchase_returns ?? '0')),
+            DecimalMath::money((string) ($returnsCancelAgg?->rev_purchase_returns ?? '0')),
+        );
+        $expenses = DecimalMath::subMoney(
+            DecimalMath::money((string) ($expensesAgg?->total_expenses ?? '0')),
+            DecimalMath::money((string) ($expensesCancelAgg?->rev_expenses ?? '0')),
+        );
+        $shopFloorCost = DecimalMath::subMoney(
+            DecimalMath::money((string) ($shopFloorAgg?->total_cost ?? '0')),
+            DecimalMath::money((string) ($shopFloorCancelAgg?->rev_cost ?? '0')),
+        );
+        $shrinkageCost = DecimalMath::subMoney(
+            DecimalMath::money((string) ($adjustmentsAgg?->net_shrinkage ?? '0')),
+            DecimalMath::money((string) ($adjustmentsCancelAgg?->rev_shrinkage ?? '0')),
+        );
 
         $netSales = DecimalMath::subMoney(DecimalMath::subMoney($grossSales, $salesReturns), $salesDiscounts);
         $netPurchases = DecimalMath::subMoney(DecimalMath::subMoney($grossPurchases, $purchaseReturns), $purchaseDiscounts);

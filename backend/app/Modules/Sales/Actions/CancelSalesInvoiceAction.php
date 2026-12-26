@@ -68,19 +68,11 @@ final class CancelSalesInvoiceAction
                         notes: "إلغاء فاتورة بيع {$invoice->invoice_number}",
                     );
                 } else {
-                    $this->damagedLots->restoreOnCancel(
-                        itemId: (int) $line->item_id,
-                        sourceType: 'sales_invoice_cancel',
-                        sourceId: $invoice->id,
-                        quantity: (string) $line->quantity,
-                        unitCost: '0.0000',
-                        receivedDate: now()->toDateString(),
-                        notes: "إلغاء بيع فرز تاني فاتورة {$invoice->invoice_number}",
-                    );
+                    $restoredCost = $this->damagedLots->restoreAllocations('sales_invoice_item', $line->id);
                     $this->stockBuckets->receiveDamaged(
                         itemId: (int) $line->item_id,
                         quantity: (string) $line->quantity,
-                        unitCost: '0.0000',
+                        unitCost: $restoredCost,
                         referenceType: 'sales_invoice_cancel',
                         referenceId: $invoice->id,
                         createdBy: $userId,
@@ -90,7 +82,8 @@ final class CancelSalesInvoiceAction
             }
 
             $today = now()->toDateString();
-            DatePolicyGuard::assertPeriodOpenForCancel($today, 'invoice');
+            DatePolicyGuard::assertPeriodOpenForCancel($invoice->invoice_date->format('Y-m-d'), 'invoice');
+            DatePolicyGuard::assertAllowed($today, 'invoice');
 
             $this->partyLedger->appendEntry(
                 partyId: (int) $invoice->party_id,
@@ -113,7 +106,7 @@ final class CancelSalesInvoiceAction
                 originalWasAddition: false,
             );
 
-            $invoice->update(['status' => 'cancelled']);
+            $invoice->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'sales_invoice.cancelled',

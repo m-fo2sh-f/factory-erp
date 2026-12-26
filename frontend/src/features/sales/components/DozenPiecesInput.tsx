@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { normalizeDigitsToAscii } from '../../../shared/utils/validation'
 import { dozenAndPiecesToQty, qtyToDozenAndPieces } from '../utils/dozenPieces'
 
 interface DozenPiecesInputProps {
@@ -37,8 +38,8 @@ export function DozenPiecesInput({
   const piecesValue = draft ? draft.pieces : parsed && parsed.totalPieces > 0 ? String(parsed.pieces) : ''
 
   const handleUpdate = (nextDozens: string, nextPieces: string) => {
-    const cleanDozens = nextDozens.replace(/\D/g, '')
-    const cleanPieces = nextPieces.replace(/\D/g, '')
+    const cleanDozens = normalizeDigitsToAscii(nextDozens).replace(/\D/g, '')
+    const cleanPieces = normalizeDigitsToAscii(nextPieces).replace(/\D/g, '')
     setDraft({ dozens: cleanDozens, pieces: cleanPieces })
 
     const dNum = cleanDozens === '' ? 0 : Number(cleanDozens)

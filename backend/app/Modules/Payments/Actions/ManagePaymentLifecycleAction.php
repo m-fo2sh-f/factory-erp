@@ -95,7 +95,8 @@ final class ManagePaymentLifecycleAction
             $wasCleared = $payment->status === 'cleared';
             $today = now()->toDateString();
             if ($wasCleared) {
-                DatePolicyGuard::assertPeriodOpenForCancel($today, 'payment');
+                DatePolicyGuard::assertPeriodOpenForCancel($payment->payment_date->format('Y-m-d'), 'payment');
+                DatePolicyGuard::assertAllowed($today, 'payment');
             }
             $payment->update(['status' => 'cancelled']);
 

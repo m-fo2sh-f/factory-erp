@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Actions;
 
-use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
@@ -16,6 +15,7 @@ use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Models\SalesInvoiceItem;
 use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -53,7 +53,7 @@ final class CreateSalesInvoiceAction
             $rawLines = array_values((array) $data['items']);
 
             DatePolicyGuard::assertAllowed($invoiceDate, 'invoice_date');
-            $actorRole = (string) (User::query()->whereKey($userId)->value('role') ?? 'owner');
+            $actorRole = RoleResolver::forUserId($userId);
 
             // Lock ordering step 1: parties
             $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();
@@ -267,13 +267,17 @@ final class CreateSalesInvoiceAction
                     );
                     $lineCogs = $issued['total_cost'];
                 } else {
-                    // Consume DamagedStockLot FIFO for exact lot identity.
-                    // COGS remains 0.00 because sales_return (damaged) already expensed original cost (zero double counting).
-                    $damagedOut = $this->damagedLots->consumeFifo($prepared['item_id'], $prepared['quantity']);
+                    // Consume DamagedStockLot FIFO with exact allocation record (never silent 0.00 or unlotted pull!).
+                    $damagedOut = $this->damagedLots->consumeFifo(
+                        itemId: $prepared['item_id'],
+                        quantity: $prepared['quantity'],
+                        allocatableType: 'sales_invoice_item',
+                        allocatableId: $lineRecord->id,
+                    );
                     $this->stockBuckets->issueDamaged(
                         itemId: $prepared['item_id'],
                         quantity: $prepared['quantity'],
-                        unitCost: '0.0000',
+                        unitCost: $damagedOut['weighted_unit_cost'],
                         referenceType: 'sales_invoice',
                         referenceId: $invoice->id,
                         createdBy: $userId,

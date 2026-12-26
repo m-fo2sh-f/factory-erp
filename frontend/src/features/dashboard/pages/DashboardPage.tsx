@@ -165,10 +165,19 @@ export function DashboardPage() {
       </div>
 
       {query.isError ? (
-        <AlertBanner variant="error" message="تعذر تحميل الإحصائيات من الكمبيوتر الرئيسي للمصنع" />
-      ) : null}
-
-      {query.isLoading ? (
+        <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-5 text-center">
+          <p className="text-sm font-semibold text-red-900">
+            تعذر تحميل الإحصائيات من الكمبيوتر الرئيسي للمصنع — لم تُعرض أصفار وهمية لحماية دقة الأرقام.
+          </p>
+          <button
+            type="button"
+            onClick={() => void query.refetch()}
+            className="min-h-10 rounded-lg border border-red-300 bg-white px-4 text-xs font-semibold text-red-800 hover:bg-red-100"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : query.isLoading ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="جاري تحميل الإحصائيات">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div key={idx} className="animate-pulse rounded-xl border border-slate-200 bg-white p-4">

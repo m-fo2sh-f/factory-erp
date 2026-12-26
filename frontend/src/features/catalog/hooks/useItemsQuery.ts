@@ -9,6 +9,5 @@ export function useItemsQuery(filters: ItemListFilters) {
   return useQuery({
     queryKey: ['items', factoryKey, filters],
     queryFn: ({ signal }) => fetchItems(filters, signal),
-    placeholderData: (prev) => prev,
   })
 }

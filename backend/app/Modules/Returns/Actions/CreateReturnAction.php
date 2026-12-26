@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Modules\Returns\Actions;
 
-use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
-use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
-use App\Modules\Inventory\Models\DamagedStockLot;
 use App\Modules\Inventory\Models\StockLot;
+use App\Modules\Inventory\Models\StockLotAllocation;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
+use App\Modules\Inventory\Services\IssueStockLotService;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
@@ -22,6 +22,7 @@ use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Models\SalesInvoiceItem;
 use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Audit\AuditLogger;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -30,11 +31,14 @@ use Illuminate\Validation\ValidationException;
 
 final class CreateReturnAction
 {
+    private const string MAX_LEGACY_LINE_QTY = '100000.000';
+
     public function __construct(
         private readonly NumberSequenceInterface $sequences,
         private readonly StockLotReceiverInterface $stockReceiver,
-        private readonly StockLotIssuerInterface $stockIssuer,
+        private readonly IssueStockLotService $stockIssuer,
         private readonly StockBucketServiceInterface $stockBuckets,
+        private readonly DamagedLotLedgerService $damagedLots,
         private readonly PartyLedgerInterface $partyLedger,
         private readonly PaymentRecorderInterface $paymentRecorder,
     ) {}
@@ -55,9 +59,7 @@ final class CreateReturnAction
             $originalInvoiceId = isset($data['original_invoice_id']) ? (int) $data['original_invoice_id'] : null;
 
             DatePolicyGuard::assertAllowed($returnDate, 'return_date');
-
-            $actor = User::query()->select(['id', 'role'])->find($userId);
-            $actorRole = (string) ($actor?->role ?? 'owner');
+            $actorRole = RoleResolver::forUserId($userId);
 
             if ($isLegacy) {
                 if ($actorRole !== 'owner') {
@@ -65,18 +67,18 @@ final class CreateReturnAction
                         'is_legacy' => ['المرتجع التاريخي بدون فاتورة أصلية مسموح لصاحب المصنع فقط'],
                     ]);
                 }
-                if ($legacyReason === null || mb_strlen($legacyReason) < 5) {
+                if ($legacyReason === null || mb_strlen($legacyReason) < 10) {
                     throw ValidationException::withMessages([
-                        'legacy_reason' => ['يرجى كتابة سبب واضح للمرتجع التاريخي بدون فاتورة أصلية (5 أحرف على الأقل)'],
+                        'legacy_reason' => ['يرجى كتابة سبب واضح ومرجع دفتري للمرتجع التاريخي (10 أحرف على الأقل)'],
                     ]);
                 }
             } elseif ($originalInvoiceId === null) {
                 throw ValidationException::withMessages([
-                    'original_invoice_id' => ['يجب ربط المرتجع بالفاتورة الأصلية — أو استخدام مسار (مرتجع تاريخي قبل السيستم) مع سبب وتكلفة موثقة'],
+                    'original_invoice_id' => ['يجب ربط المرتجع بالفاتورة الأصلية — أو استخدام مسار (مرتجع تاريخي قبل السيستم) مع سبب ومصدر موثق'],
                 ]);
             }
 
-            // Lock ordering step 1: original invoice (eliminates return-vs-cancel race condition!)
+            // Lock ordering step 1: original invoice (eliminates return-vs-cancel race condition)
             $origSalesInvoice = null;
             $origPurchaseInvoice = null;
             $salesLinesById = collect();
@@ -92,6 +94,11 @@ final class CreateReturnAction
                     if ($origSalesInvoice === null || (int) $origSalesInvoice->party_id !== $partyId || $origSalesInvoice->status !== 'posted') {
                         throw ValidationException::withMessages([
                             'original_invoice_id' => ['فاتورة البيع الأصلية غير موجودة أو ملغاة أو لا تخص هذا التاجر'],
+                        ]);
+                    }
+                    if ($returnDate < $origSalesInvoice->invoice_date->format('Y-m-d')) {
+                        throw ValidationException::withMessages([
+                            'return_date' => ["تاريخ المرتجع ({$returnDate}) لا يمكن أن يسبق تاريخ فاتورة البيع الأصلية ({$origSalesInvoice->invoice_date->format('Y-m-d')})"],
                         ]);
                     }
                     $salesLinesById = $origSalesInvoice->items()->orderBy('id')->get()->keyBy('id');
@@ -116,6 +123,11 @@ final class CreateReturnAction
                     if ($origPurchaseInvoice === null || (int) $origPurchaseInvoice->party_id !== $partyId || $origPurchaseInvoice->status !== 'posted') {
                         throw ValidationException::withMessages([
                             'original_invoice_id' => ['فاتورة الشراء الأصلية غير موجودة أو ملغاة أو لا تخص هذا المورد'],
+                        ]);
+                    }
+                    if ($returnDate < $origPurchaseInvoice->invoice_date->format('Y-m-d')) {
+                        throw ValidationException::withMessages([
+                            'return_date' => ["تاريخ المرتجع ({$returnDate}) لا يمكن أن يسبق تاريخ فاتورة الشراء الأصلية ({$origPurchaseInvoice->invoice_date->format('Y-m-d')})"],
                         ]);
                     }
                     $purchaseLinesById = $origPurchaseInvoice->items()->orderBy('id')->get()->keyBy('id');
@@ -150,6 +162,8 @@ final class CreateReturnAction
             $lockedItems = Item::query()->whereIn('id', $itemIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
             $batchQtyBySourceLine = [];
+            $batchQtyByLotId = [];
+            $salesLotRemainingByLine = [];
             $prepared = [];
             $subtotals = [];
 
@@ -185,8 +199,14 @@ final class CreateReturnAction
                 $unitCost = '0.0000';
                 $cogsAmount = '0.00';
                 $costSource = 'legacy_manual';
+                $returnCostAllocations = [];
 
                 if ($isLegacy) {
+                    if (DecimalMath::gt($qty, self::MAX_LEGACY_LINE_QTY)) {
+                        throw ValidationException::withMessages([
+                            "items.{$idx}.quantity" => ['الكمية تتجاوز الحد الأقصى المسموح للمرتجع التاريخي'],
+                        ]);
+                    }
                     if (! isset($line['unit_price']) || trim((string) $line['unit_price']) === '') {
                         throw ValidationException::withMessages(["items.{$idx}.unit_price" => ['يرجى إدخال السعر للمرتجع التاريخي']]);
                     }
@@ -207,6 +227,36 @@ final class CreateReturnAction
                             ]);
                         }
                         $cogsAmount = DecimalMath::mulMoney($qty, $unitCost);
+                    } else {
+                        // Legacy purchase return MUST reference an exact StockLot owned by this supplier — NO global FIFO!
+                        $legacyLotId = isset($line['original_lot_id']) ? (int) $line['original_lot_id'] : 0;
+                        if ($legacyLotId <= 0) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.original_lot_id" => ['مرتجع الشراء التاريخي يجب أن يرتبط بدفعة محددة (original_lot_id) تخص هذا المورد — ممنوع السحب FIFO عام'],
+                            ]);
+                        }
+                        /** @var StockLot|null $lot */
+                        $lot = StockLot::query()
+                            ->where('id', $legacyLotId)
+                            ->where('item_id', $item->id)
+                            ->lockForUpdate()
+                            ->first();
+                        if ($lot === null || (int) $lot->party_id !== $partyId) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.original_lot_id" => ['الدفعة المحددة غير موجودة أو لا تخص هذا المورد أو لا تطابق الصنف'],
+                            ]);
+                        }
+                        $lotUsedInReq = $batchQtyByLotId[$legacyLotId] ?? '0.000';
+                        $lotAvailable = DecimalMath::subQty((string) $lot->remaining_qty, $lotUsedInReq);
+                        if (DecimalMath::lt($lotAvailable, $qty)) {
+                            throw ValidationException::withMessages([
+                                "items.{$idx}.quantity" => ["المتبقي الفعلي في دفعة هذا المورد هو {$lotAvailable} فقط (تراكمياً داخل الطلب)"],
+                            ]);
+                        }
+                        $batchQtyByLotId[$legacyLotId] = DecimalMath::addQty($lotUsedInReq, $qty);
+                        $supplierLotId = (int) $lot->id;
+                        $unitCost = DecimalMath::cost((string) $lot->unit_cost);
+                        $costSource = 'legacy_lot';
                     }
                 } elseif ($type === 'sales_return' && $origSalesInvoice !== null) {
                     $explicitLineId = isset($line['sales_invoice_item_id']) ? (int) $line['sales_invoice_item_id'] : null;
@@ -254,11 +304,27 @@ final class CreateReturnAction
                     );
                     $unitPrice = $this->resolveUnitPrice($line, $derivedPrice, $overrideReason, $idx, $actorRole);
 
-                    if (DecimalMath::isPositive((string) $origLine->quantity)) {
-                        $unitCost = DecimalMath::costPerUnit((string) $origLine->cogs_amount, (string) $origLine->quantity);
-                        $cogsAmount = DecimalMath::mulMoney($qty, $unitCost);
+                    // Exact allocation-by-allocation COGS reversal across multi-price lots (never flat average!)
+                    if ($origLine->stock_bucket === 'damaged') {
+                        $costSource = 'damaged_bucket';
+                        $unitCost = '0.0000';
+                        $cogsAmount = '0.00';
+                    } else {
+                        if (! isset($salesLotRemainingByLine[$salesLineId])) {
+                            $salesLotRemainingByLine[$salesLineId] = $this->loadRemainingSalesLineAllocations($salesLineId);
+                        }
+                        $allocated = $this->consumeSalesLineAllocations($salesLotRemainingByLine[$salesLineId], $qty);
+                        if ($allocated['consumed'] !== []) {
+                            $returnCostAllocations = $allocated['consumed'];
+                            $cogsAmount = $allocated['total_cost'];
+                            $unitCost = DecimalMath::costPerUnit($cogsAmount, $qty);
+                            $costSource = 'original_allocation';
+                        } elseif (DecimalMath::isPositive((string) $origLine->quantity)) {
+                            $unitCost = DecimalMath::costPerUnit((string) $origLine->cogs_amount, (string) $origLine->quantity);
+                            $cogsAmount = DecimalMath::mulMoney($qty, $unitCost);
+                            $costSource = 'original_line_fallback';
+                        }
                     }
-                    $costSource = 'original_allocation';
                 } else {
                     // purchase_return linked to original purchase invoice & exact supplier lot
                     $explicitLineId = isset($line['purchase_invoice_item_id']) ? (int) $line['purchase_invoice_item_id'] : null;
@@ -304,12 +370,19 @@ final class CreateReturnAction
                         ->where('source_id', $purchaseLineId)
                         ->lockForUpdate()
                         ->first();
-                    if ($lot === null || DecimalMath::lt((string) $lot->remaining_qty, $qty)) {
-                        $avail = $lot !== null ? DecimalMath::qty((string) $lot->remaining_qty) : '0.000';
+                    if ($lot === null) {
                         throw ValidationException::withMessages([
-                            "items.{$idx}.quantity" => ["المتبقي الفعلي في دفعة هذا المورد هو {$avail} فقط (لا يمكن السحب من دفعة مورد آخر)"],
+                            "items.{$idx}.quantity" => ['دفعة هذا المورد غير موجودة — لا يمكن السحب من دفعة مورد آخر'],
                         ]);
                     }
+                    $lotUsedInReq = $batchQtyByLotId[(int) $lot->id] ?? '0.000';
+                    $lotAvailable = DecimalMath::subQty((string) $lot->remaining_qty, $lotUsedInReq);
+                    if (DecimalMath::lt($lotAvailable, $qty)) {
+                        throw ValidationException::withMessages([
+                            "items.{$idx}.quantity" => ["المتبقي الفعلي في دفعة هذا المورد هو {$lotAvailable} فقط (تراكمياً داخل الطلب — لا يمكن السحب من دفعة أخرى)"],
+                        ]);
+                    }
+                    $batchQtyByLotId[(int) $lot->id] = DecimalMath::addQty($lotUsedInReq, $qty);
                     $supplierLotId = (int) $lot->id;
                     $unitCost = DecimalMath::cost((string) $lot->unit_cost);
                     $costSource = 'original_lot';
@@ -332,7 +405,7 @@ final class CreateReturnAction
                     'item' => $item,
                     'sales_invoice_item_id' => $salesLineId,
                     'purchase_invoice_item_id' => $purchaseLineId,
-                    'supplier_lot_id' => $supplierLotId,
+                    'original_lot_id' => $supplierLotId,
                     'quantity' => $qty,
                     'unit_price' => $unitPrice,
                     'subtotal' => $lineSub,
@@ -341,6 +414,7 @@ final class CreateReturnAction
                     'cost_source' => $costSource,
                     'override_reason' => $overrideReason,
                     'condition' => $condition,
+                    'cost_allocations' => $returnCostAllocations,
                 ];
                 $subtotals[] = $lineSub;
             }
@@ -383,6 +457,7 @@ final class CreateReturnAction
                     'item_id' => $item->id,
                     'sales_invoice_item_id' => $line['sales_invoice_item_id'],
                     'purchase_invoice_item_id' => $line['purchase_invoice_item_id'],
+                    'original_lot_id' => $line['original_lot_id'],
                     'quantity' => $line['quantity'],
                     'unit_price' => $line['unit_price'],
                     'subtotal' => $line['subtotal'],
@@ -394,6 +469,17 @@ final class CreateReturnAction
                 ]);
 
                 if ($type === 'sales_return') {
+                    foreach ($line['cost_allocations'] as $ca) {
+                        DB::table('return_cost_allocations')->insert([
+                            'return_item_id' => $itemRow->id,
+                            'sales_invoice_item_id' => $line['sales_invoice_item_id'],
+                            'stock_lot_id' => $ca['stock_lot_id'],
+                            'quantity' => $ca['quantity'],
+                            'unit_cost' => $ca['unit_cost'],
+                            'created_at' => now(),
+                        ]);
+                    }
+
                     if ($line['condition'] === 'good') {
                         $lot = $this->stockReceiver->receiveLot(
                             itemId: $item->id,
@@ -410,17 +496,16 @@ final class CreateReturnAction
                         );
                         $itemRow->update(['stock_lot_id' => $lot->id]);
                     } else {
-                        DamagedStockLot::query()->create([
-                            'item_id' => $item->id,
-                            'source_type' => 'sales_return',
-                            'source_id' => $doc->id,
-                            'return_item_id' => $itemRow->id,
-                            'unit_cost' => $line['unit_cost'],
-                            'initial_qty' => $line['quantity'],
-                            'remaining_qty' => $line['quantity'],
-                            'received_date' => $returnDate,
-                            'notes' => "مرتجع تالف/فرز تاني {$returnNumber}",
-                        ]);
+                        $this->damagedLots->receiveLot(
+                            itemId: $item->id,
+                            sourceType: 'sales_return',
+                            sourceId: $doc->id,
+                            quantity: $line['quantity'],
+                            unitCost: $line['unit_cost'],
+                            receivedDate: $returnDate,
+                            returnItemId: $itemRow->id,
+                            notes: "مرتجع تالف/فرز تاني {$returnNumber}",
+                        );
                         $this->stockBuckets->receiveDamaged(
                             itemId: $item->id,
                             quantity: $line['quantity'],
@@ -432,15 +517,16 @@ final class CreateReturnAction
                         );
                     }
                 } else {
-                    $this->stockIssuer->issueFromLots(
+                    // Strict exact-lot deduction — ZERO fallback to any other lot or supplier!
+                    $this->stockIssuer->issueFromExactLot(
                         itemId: $item->id,
+                        lotId: (int) $line['original_lot_id'],
                         quantity: $line['quantity'],
                         allocatableType: 'return_item',
                         allocatableId: $itemRow->id,
                         referenceType: 'return',
                         referenceId: $doc->id,
                         createdBy: $userId,
-                        preferredLotId: $line['supplier_lot_id'],
                         notes: "مرتجع لمورد {$returnNumber}",
                     );
                 }
@@ -497,6 +583,92 @@ final class CreateReturnAction
 
             return $doc->load(['party:id,name,type', 'items.item:id,code,name,unit']);
         });
+    }
+
+    /**
+     * Loads remaining unreturned lot allocations for a sales invoice line ordered deterministically.
+     *
+     * @return list<array{stock_lot_id: int, remaining: string, unit_cost: string}>
+     */
+    private function loadRemainingSalesLineAllocations(int $salesLineId): array
+    {
+        $origAllocs = StockLotAllocation::query()
+            ->where('allocatable_type', 'sales_invoice_item')
+            ->where('allocatable_id', $salesLineId)
+            ->orderBy('id')
+            ->get();
+
+        $prevRows = DB::table('return_cost_allocations')
+            ->join('return_items', 'return_items.id', '=', 'return_cost_allocations.return_item_id')
+            ->join('returns', 'returns.id', '=', 'return_items.return_id')
+            ->where('returns.status', 'posted')
+            ->where('return_cost_allocations.sales_invoice_item_id', $salesLineId)
+            ->groupBy('return_cost_allocations.stock_lot_id')
+            ->selectRaw('return_cost_allocations.stock_lot_id, COALESCE(SUM(return_cost_allocations.quantity), 0) AS returned_qty')
+            ->pluck('returned_qty', 'stock_lot_id');
+
+        $alreadyReturnedByLot = [];
+        foreach ($prevRows as $lotId => $qty) {
+            $alreadyReturnedByLot[(int) $lotId] = DecimalMath::qty((string) $qty);
+        }
+
+        $result = [];
+        foreach ($origAllocs as $alloc) {
+            $lotId = (int) $alloc->stock_lot_id;
+            $origQty = DecimalMath::qty((string) $alloc->quantity);
+            $deducted = $alreadyReturnedByLot[$lotId] ?? '0.000';
+            if (DecimalMath::gt($deducted, $origQty)) {
+                $alreadyReturnedByLot[$lotId] = DecimalMath::subQty($deducted, $origQty);
+                $rem = '0.000';
+            } else {
+                $alreadyReturnedByLot[$lotId] = '0.000';
+                $rem = DecimalMath::subQty($origQty, $deducted);
+            }
+            if (DecimalMath::isPositive($rem)) {
+                $result[] = [
+                    'stock_lot_id' => $lotId,
+                    'remaining' => $rem,
+                    'unit_cost' => DecimalMath::cost((string) $alloc->unit_cost),
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param  list<array{stock_lot_id: int, remaining: string, unit_cost: string}>  $pool
+     * @return array{total_cost: string, consumed: list<array{stock_lot_id: int, quantity: string, unit_cost: string}>}
+     */
+    private function consumeSalesLineAllocations(array &$pool, string $qty): array
+    {
+        $left = DecimalMath::qty($qty);
+        $consumed = [];
+        $costParts = [];
+
+        foreach ($pool as &$entry) {
+            if (! DecimalMath::isPositive($left)) {
+                break;
+            }
+            if (! DecimalMath::isPositive($entry['remaining'])) {
+                continue;
+            }
+            $take = DecimalMath::lt($entry['remaining'], $left) ? $entry['remaining'] : $left;
+            $entry['remaining'] = DecimalMath::subQty($entry['remaining'], $take);
+            $left = DecimalMath::subQty($left, $take);
+            $consumed[] = [
+                'stock_lot_id' => $entry['stock_lot_id'],
+                'quantity' => $take,
+                'unit_cost' => $entry['unit_cost'],
+            ];
+            $costParts[] = DecimalMath::mul($take, $entry['unit_cost'], 8);
+        }
+        unset($entry);
+
+        return [
+            'total_cost' => $costParts !== [] ? DecimalMath::sum($costParts, DecimalMath::MONEY_SCALE) : '0.00',
+            'consumed' => $consumed,
+        ];
     }
 
     private function effectiveNetUnitPrice(

@@ -9,6 +9,5 @@ export function usePartiesQuery(filters: PartyListFilters) {
   return useQuery({
     queryKey: ['parties', factoryKey, filters],
     queryFn: ({ signal }) => fetchParties(filters, signal),
-    placeholderData: (prev) => prev,
   })
 }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Camera, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
+import { useEffect, useRef, useState } from 'react'
+import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { compressImageToJpeg } from '../../../shared/utils/compressImage'
 import { useAuth } from '../../auth/hooks/useAuth'
@@ -78,6 +78,7 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [lastFailedFile, setLastFailedFile] = useState<File | null>(null)
+  const uploadIdemKeyRef = useRef<{ fileKey: string; key: string } | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['attachments', factoryKey, attachableType, attachableId],
@@ -93,12 +94,28 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
 
   const uploadMutation = useMutation({
     mutationFn: async (rawFile: File) => {
-      if (!rawFile.type.startsWith('image/')) {
-        throw new Error('يرجى اختيار ملف صورة صالح (JPG / PNG / WebP)')
+      const lowerName = rawFile.name.toLowerCase()
+      const isHeic =
+        rawFile.type === 'image/heic' ||
+        rawFile.type === 'image/heif' ||
+        lowerName.endsWith('.heic') ||
+        lowerName.endsWith('.heif')
+      if (isHeic) {
+        throw new Error('صيغة صور آيفون (HEIC/HEIF) غير مدعومة — التقط الصورة بصيغة JPG أو PNG أو حوّلها قبل الرفع')
+      }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(rawFile.type)) {
+        throw new Error('يرجى اختيار صورة بصيغة JPG أو PNG أو WebP فقط')
       }
       if (rawFile.size > 15 * 1024 * 1024) {
         throw new Error('حجم الصورة الأصلي كبير جداً (الحد الأقصى 15 ميجابايت)')
       }
+      const fileSig = `${rawFile.name}:${rawFile.size}:${rawFile.lastModified}`
+      const idemKey =
+        uploadIdemKeyRef.current?.fileKey === fileSig
+          ? uploadIdemKeyRef.current.key
+          : createIdempotencyKey()
+      uploadIdemKeyRef.current = { fileKey: fileSig, key: idemKey }
+
       setUploadProgress(10)
       const compressed = await compressImageToJpeg(rawFile)
       if (compressed.size > 10 * 1024 * 1024) {
@@ -109,7 +126,10 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
       formData.append('attachable_id', String(attachableId))
       formData.append('file', compressed)
       await apiClient.post('/attachments', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: {
+          'Content-Type': 'multipart/form-data',
+          'Idempotency-Key': idemKey,
+        },
         timeout: 45000,
         onUploadProgress: (evt) => {
           if (evt.total && evt.total > 0) {
@@ -119,6 +139,7 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
       })
     },
     onSuccess: async () => {
+      uploadIdemKeyRef.current = null
       setError(null)
       setLastFailedFile(null)
       setUploadProgress(null)
@@ -129,6 +150,11 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
     onError: (err, rawFile) => {
       setUploadProgress(null)
       setLastFailedFile(rawFile)
+      // Preserve Idempotency-Key ONLY on ambiguous network drop/timeout; clear on explicit 4xx rejection
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) {
+        uploadIdemKeyRef.current = null
+      }
       setError(
         err instanceof Error && !('isAxiosError' in err)
           ? err.message
@@ -197,6 +223,19 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
               إعادة المحاولة
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {listQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+          <span>تعذر تحميل المرفقات الحالية — تأكد من الاتصال.</span>
+          <button
+            type="button"
+            onClick={() => void listQuery.refetch()}
+            className="rounded border border-red-300 bg-white px-2 py-0.5 font-semibold text-red-800"
+          >
+            إعادة المحاولة
+          </button>
         </div>
       ) : null}
 

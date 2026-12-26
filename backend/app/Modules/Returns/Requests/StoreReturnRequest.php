@@ -32,6 +32,7 @@ final class StoreReturnRequest extends FormRequest
             'items.*.item_id' => ['required', 'integer', 'min:1'],
             'items.*.sales_invoice_item_id' => ['nullable', 'integer', 'min:1'],
             'items.*.purchase_invoice_item_id' => ['nullable', 'integer', 'min:1'],
+            'items.*.original_lot_id' => ['nullable', 'integer', 'min:1'],
             'items.*.quantity' => ['required', 'string', 'regex:/^\d{1,9}(\.\d{1,3})?$/'],
             'items.*.unit_price' => ['nullable', 'string', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
             'items.*.legacy_unit_cost' => ['nullable', 'string', 'regex:/^\d{1,10}(\.\d{1,4})?$/'],

@@ -72,7 +72,8 @@ final class CancelPurchaseInvoiceAction
             }
 
             $today = now()->toDateString();
-            DatePolicyGuard::assertPeriodOpenForCancel($today, 'invoice');
+            DatePolicyGuard::assertPeriodOpenForCancel($invoice->invoice_date->format('Y-m-d'), 'invoice');
+            DatePolicyGuard::assertAllowed($today, 'invoice');
 
             $this->partyLedger->appendEntry(
                 partyId: (int) $invoice->party_id,
@@ -95,7 +96,7 @@ final class CancelPurchaseInvoiceAction
                 originalWasAddition: false,
             );
 
-            $invoice->update(['status' => 'cancelled']);
+            $invoice->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'purchase_invoice.cancelled',

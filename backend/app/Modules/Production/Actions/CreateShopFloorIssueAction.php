@@ -9,6 +9,7 @@ use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Production\Models\ShopFloorIssue;
 use App\Modules\Production\Models\ShopFloorIssueItem;
 use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Auth\RoleResolver;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -32,6 +33,12 @@ final class CreateShopFloorIssueAction
             $rawItems = array_values((array) $data['items']);
 
             DatePolicyGuard::assertAllowed($issueDate, 'issue_date');
+            $hasPreferredLot = collect($rawItems)->contains(static fn (array $m): bool => isset($m['preferred_lot_id']) && (int) $m['preferred_lot_id'] > 0);
+            if ($hasPreferredLot && ! RoleResolver::isOwner($userId)) {
+                throw ValidationException::withMessages([
+                    'items' => ['اختيار دفعة محددة بدلاً من FIFO مسموح لصاحب المصنع فقط'],
+                ]);
+            }
 
             $itemIds = array_values(array_unique(array_map(
                 static fn (array $line): int => (int) $line['item_id'],

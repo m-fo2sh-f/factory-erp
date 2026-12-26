@@ -48,6 +48,7 @@ export function PurchaseInvoiceFormModal({
       description="أدخل القماش أو المستلزمات والكمية؛ تدخل المخزن فوراً ويُرحّل الحساب للمورد."
       maxWidthClass="max-w-3xl"
       hasUnsavedChanges={hasUnsavedChanges}
+      isSaving={vm.isSaving}
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">

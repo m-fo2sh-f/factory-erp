@@ -5,6 +5,7 @@ import { EmptyState } from '../../../shared/components/EmptyState'
 import { FilterTabs } from '../../../shared/components/FilterTabs'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SearchInput } from '../../../shared/components/SearchInput'
+import { useDebouncedValue } from '../../../shared/hooks/useDebouncedValue'
 import { useCancelPurchaseInvoice } from '../hooks/useCancelPurchaseInvoice'
 import { usePurchaseInvoicesQuery } from '../hooks/usePurchaseInvoicesQuery'
 import type { PurchaseInvoice, PurchaseInvoiceStatus } from '../types'
@@ -18,6 +19,7 @@ type StatusTab = 'all' | PurchaseInvoiceStatus
 export function PurchasesSection() {
   const [statusTab, setStatusTab] = useState<StatusTab>('all')
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim(), 250)
   const [page, setPage] = useState(1)
   const [formOpen, setFormOpen] = useState(false)
   const [copySource, setCopySource] = useState<PurchaseInvoice | null>(null)
@@ -26,7 +28,7 @@ export function PurchasesSection() {
 
   const query = usePurchaseInvoicesQuery({
     status: statusTab === 'all' ? undefined : statusTab,
-    search: search.trim() || undefined,
+    search: debouncedSearch || undefined,
     page,
     per_page: 25,
   })

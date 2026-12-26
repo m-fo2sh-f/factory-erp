@@ -22,7 +22,9 @@ final class CancelShopFloorIssueAction
     {
         return DB::transaction(function () use ($issueId, $userId): ShopFloorIssue {
             $issue = ShopFloorIssue::query()->where('id', $issueId)->lockForUpdate()->firstOrFail();
-            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'issue');
+            $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($issue->issue_date->format('Y-m-d'), 'issue');
+            DatePolicyGuard::assertAllowed($today, 'issue');
             if ($issue->status === 'cancelled') {
                 throw ValidationException::withMessages([
                     'issue' => ['تم إلغاء إذن الصرف هذا مسبقاً'],
@@ -47,7 +49,7 @@ final class CancelShopFloorIssueAction
                 );
             }
 
-            $issue->update(['status' => 'cancelled']);
+            $issue->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'shop_floor_issue.cancelled',

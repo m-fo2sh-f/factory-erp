@@ -124,9 +124,11 @@ final class ExpensesController
             if ($locked->status === 'cancelled') {
                 throw ValidationException::withMessages(['expense' => ['تم إلغاء هذا المصروف مسبقاً']]);
             }
-            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'expense');
+            $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($locked->expense_date->format('Y-m-d'), 'expense');
+            DatePolicyGuard::assertAllowed($today, 'expense');
 
-            $locked->update(['status' => 'cancelled']);
+            $locked->update(['status' => 'cancelled', 'cancelled_at' => $today]);
 
             AuditLogger::log(
                 action: 'expense.cancelled',
