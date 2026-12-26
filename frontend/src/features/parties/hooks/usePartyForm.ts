@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { FormStatusMessage } from '../../../shared/types/forms'
 import { isNonNegativeMoney, isZeroDecimalString } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
@@ -51,6 +51,7 @@ export function usePartyForm(
   const [notes, setNotes] = useState(editingParty?.notes ?? '')
   const [isActive, setIsActive] = useState(editingParty?.is_active ?? true)
   const [status, setStatus] = useState<FormStatusMessage>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -71,16 +72,22 @@ export function usePartyForm(
         notes: notes.trim() || null,
         is_active: isActive,
       }
+      const sig = JSON.stringify({ id: editingParty?.id ?? null, type, ...basePayload })
+      const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key }
 
       return editingParty
-        ? updatePartyRequest(editingParty.id, basePayload)
-        : createPartyRequest({ ...basePayload, type })
+        ? updatePartyRequest(editingParty.id, basePayload, key)
+        : createPartyRequest({ ...basePayload, type }, key)
     },
     onSuccess: async () => {
+      submitKeyRef.current = null
       await queryClient.invalidateQueries({ queryKey: ['parties', factoryKey] })
       onSuccess()
     },
     onError: (error) => {
+      const httpStatus = (error as { response?: { status?: number } })?.response?.status
+      if (httpStatus && httpStatus >= 400 && httpStatus < 500) submitKeyRef.current = null
       setStatus({
         type: 'error',
         text: extractApiErrorMessage(error, 'تعذر حفظ بيانات الحساب'),

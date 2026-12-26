@@ -265,9 +265,9 @@ export function usePurchaseInvoiceForm(
     if (paidAmount.trim() !== '' && !isNonNegativeMoney(paidAmount)) errs.paid_amount = 'قيمة المدفوع غير صحيحة'
     else if (compareDecimal(safePaid, totalAmount, 2) > 0) errs.paid_amount = 'المدفوع لا يمكن أن يزيد عن صافي الفاتورة'
 
-    if (hasCheque && chequeAmount.trim()) {
-      if (!isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
-        errs.cheque_amount = 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر'
+    if (hasCheque) {
+      if (!chequeAmount.trim() || !isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
+        errs.cheque_amount = 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر أو إلغاء تفعيل خيار الشيك الآجل'
       } else if (compareDecimal(safeCheque, remainingAmount, 2) > 0) {
         errs.cheque_amount = 'مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة'
       }

@@ -354,9 +354,9 @@ export function useSalesInvoiceForm(
       }
     })
 
-    if (hasCheque && chequeAmount.trim()) {
-      if (!isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
-        errs.cheque_amount = 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر'
+    if (hasCheque) {
+      if (!chequeAmount.trim() || !isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
+        errs.cheque_amount = 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر أو إلغاء تفعيل خيار الشيك الآجل'
       } else if (compareDecimal(safeCheque, remainingAmount, 2) > 0) {
         errs.cheque_amount = 'مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة'
       }

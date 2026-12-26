@@ -138,6 +138,7 @@ describe('PartiesPage', () => {
           type: 'trader',
           opening_balance: '-5000.00',
         }),
+        expect.any(String),
       )
       expect(screen.getByText('تم إضافة الحساب الجديد بنجاح')).toBeInTheDocument()
     })
@@ -177,6 +178,7 @@ describe('PartiesPage', () => {
     expect(partiesApi.updatePartyRequest).toHaveBeenCalledWith(
       1,
       expect.objectContaining({ opening_balance: '100.00' }),
+      expect.any(String),
     )
   })
 

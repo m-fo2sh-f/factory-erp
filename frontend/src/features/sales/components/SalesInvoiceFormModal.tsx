@@ -35,6 +35,7 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">
+        <fieldset disabled={vm.isSaving} className="space-y-4">
         {vm.formError ? <AlertBanner variant="error" message={vm.formError} /> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <PartySearchSelect
@@ -154,6 +155,7 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
         />
 
         <TextAreaField id="sales_notes" label="ملاحظات (اختياري)" value={vm.notes} onChange={vm.setNotes} />
+        </fieldset>
         <ModalFormActions onCancel={onClose} isSaving={vm.isSaving} saveLabel="حفظ فاتورة البيع" />
       </form>
     </ModalDialog>

@@ -62,6 +62,15 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [confirmAction, setConfirmAction] = useState<LedgerConfirmAction>(null)
   const payKeyRef = useRef<{ sig: string; key: string } | null>(null)
+  const actionKeysRef = useRef<Map<string, string>>(new Map())
+  const getActionKey = (action: string, id: number): string => {
+    const k = `${action}:${id}`
+    const existing = actionKeysRef.current.get(k)
+    if (existing) return existing
+    const created = createIdempotencyKey()
+    actionKeysRef.current.set(k, created)
+    return created
+  }
   const [waGenerating, setWaGenerating] = useState(false)
   const [waShareData, setWaShareData] = useState<{
     pages: StatementPageAsset[]
@@ -148,14 +157,17 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const clearCheque = useMutation({
     mutationFn: (id: number) =>
       apiClient.post(`/payments/${id}/clear`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
+        headers: { 'Idempotency-Key': getActionKey('clear', id) },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_res, id) => {
+      actionKeysRef.current.delete(`clear:${id}`)
       setConfirmAction(null)
       await refresh()
       setMsg({ type: 'success', text: 'تم تأكيد تحصيل الشيك وتحديث كشف الحساب' })
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) actionKeysRef.current.delete(`clear:${id}`)
       setConfirmAction(null)
       setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تحصيل الشيك') })
     },
@@ -164,14 +176,17 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const bounceCheque = useMutation({
     mutationFn: (id: number) =>
       apiClient.post(`/payments/${id}/bounce`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
+        headers: { 'Idempotency-Key': getActionKey('bounce', id) },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_res, id) => {
+      actionKeysRef.current.delete(`bounce:${id}`)
       setConfirmAction(null)
       await refresh()
       setMsg({ type: 'success', text: 'تم تسجيل ارتداد الشيك' })
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) actionKeysRef.current.delete(`bounce:${id}`)
       setConfirmAction(null)
       setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تسجيل ارتداد الشيك') })
     },
@@ -180,14 +195,17 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   const cancelPayment = useMutation({
     mutationFn: (id: number) =>
       apiClient.post(`/payments/${id}/cancel`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
+        headers: { 'Idempotency-Key': getActionKey('cancel', id) },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_res, id) => {
+      actionKeysRef.current.delete(`cancel:${id}`)
       setConfirmAction(null)
       await refresh()
       setMsg({ type: 'success', text: 'تم إلغاء السند وعكس أثره في كشف الحساب' })
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) actionKeysRef.current.delete(`cancel:${id}`)
       setConfirmAction(null)
       setMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر إلغاء السند') })
     },

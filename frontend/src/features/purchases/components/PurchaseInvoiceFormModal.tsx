@@ -52,6 +52,7 @@ export function PurchaseInvoiceFormModal({
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">
+        <fieldset disabled={vm.isSaving} className="space-y-4">
         {vm.status ? <AlertBanner variant={vm.status.type} message={vm.status.text} /> : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -210,6 +211,7 @@ export function PurchaseInvoiceFormModal({
           placeholder="أي تفاصيل خاصة بالتوريدة أو الاستلام"
         />
 
+        </fieldset>
         <ModalFormActions
           onCancel={onClose}
           isSaving={vm.isSaving}

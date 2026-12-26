@@ -80,9 +80,9 @@ Route::prefix('v1')->group(function (): void {
                 ->middleware(['role:owner', 'throttle:10,1']);
 
             Route::get('/items', ListItemsController::class);
-            Route::post('/items', StoreItemController::class)->middleware('role:owner');
+            Route::post('/items', StoreItemController::class)->middleware(['role:owner', 'idempotent:optional']);
             Route::get('/items/{item}', ShowItemController::class);
-            Route::put('/items/{item}', UpdateItemController::class)->middleware('role:owner');
+            Route::put('/items/{item}', UpdateItemController::class)->middleware(['role:owner', 'idempotent:optional']);
             Route::get('/items/{item}/movements', ListItemMovementsController::class);
             Route::put('/items/{item}/packaging', SyncItemPackagingController::class)->middleware('role:owner');
 

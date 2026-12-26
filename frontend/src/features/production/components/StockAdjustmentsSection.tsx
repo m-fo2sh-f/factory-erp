@@ -94,9 +94,16 @@ export function StockAdjustmentsSection() {
     },
   })
 
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelStockAdjustmentRequest(id, createIdempotencyKey()),
-    onSuccess: async (cancelled) => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return cancelStockAdjustmentRequest(id, key)
+    },
+    onSuccess: async (cancelled, id) => {
+      cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       setErrorBanner(null)
       await Promise.all([
@@ -106,7 +113,9 @@ export function StockAdjustmentsSection() {
       ])
       setBanner(`تم إلغاء التسوية ${cancelled.adjustment_number} وعكس أثرها على المخزن`)
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء حركة التسوية'))
     },

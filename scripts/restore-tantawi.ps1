@@ -249,7 +249,16 @@ try {
     Write-Host ("اكتملت عملية الاسترجاع والتحقق الكامل بنجاح في {0:N2} ثانية!" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Cyan
 } catch {
     Write-Host "فشل الاسترجاع: $($_.Exception.Message)" -ForegroundColor Red
-    if ($dbWriteStarted -and $RestoreDbSuffix -eq "") {
+    if ($RestoreDbSuffix -eq "" -and ($dbWriteStarted -or $stoppedServices)) {
+        # Guarantee NO services stay running against a partially restored DB or with MAINTENANCE.flag active!
+        $reversedStop = [string[]]$ServiceNames.Clone()
+        [Array]::Reverse($reversedStop)
+        foreach ($svcName in $reversedStop) {
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq "Running") {
+                Stop-Service -Name $svcName -Force -ErrorAction SilentlyContinue
+            }
+        }
         "INCONSISTENT RESTORE FAILED at $(Get-Date -Format o): $($_.Exception.Message) — Pre-restore archive: $preRestoreArchive" |
             Set-Content -Path $MaintenanceFlag -Encoding UTF8
         Write-Host "تحذير حرج: تم إبقاء الخدمات متوقفة وMAINTENANCE.flag نشطاً منعاً للعمل على قواعد غير متسقة! استعد كلتا القاعدتين من: $preRestoreArchive" -ForegroundColor Red

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Printer } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { PaginatedEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
@@ -23,6 +23,7 @@ export function ReturnsPage() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
   const [printingDoc, setPrintingDoc] = useState<ReturnDoc | null>(null)
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
 
   const listQuery = useQuery({
     queryKey: ['returns', factoryKey, tab],
@@ -37,11 +38,16 @@ export function ReturnsPage() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) =>
-      apiClient.post(`/returns/${id}/cancel`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
-      }),
-    onSuccess: async () => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return apiClient.post(`/returns/${id}/cancel`, undefined, {
+        headers: { 'Idempotency-Key': key },
+      })
+    },
+    onSuccess: async (_res, id) => {
+      cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['returns', factoryKey] }),
@@ -52,7 +58,9 @@ export function ReturnsPage() {
       setErrorBanner(null)
       setBanner('تم إلغاء المرتجع وعكس أثره بنجاح')
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء المرتجع'))
     },

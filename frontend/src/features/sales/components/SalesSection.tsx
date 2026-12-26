@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
@@ -30,6 +30,7 @@ export function SalesSection() {
   const [selected, setSelected] = useState<SalesInvoice | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
 
   const listQuery = useQuery({
     queryKey: ['sales-invoices', factoryKey, { status: statusTab, search: debouncedSearch, page }],
@@ -47,8 +48,14 @@ export function SalesSection() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelSalesInvoiceRequest(id, createIdempotencyKey()),
-    onSuccess: async (cancelled) => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return cancelSalesInvoiceRequest(id, key)
+    },
+    onSuccess: async (cancelled, id) => {
+      cancelKeysRef.current.delete(id)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['sales-invoices', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
@@ -61,7 +68,11 @@ export function SalesSection() {
       setCancelError(null)
       setBanner(`تم إلغاء فاتورة البيع رقم ${cancelled.invoice_number} وإرجاع البضاعة للمخزن`)
     },
-    onError: (err) => setCancelError(extractApiErrorMessage(err, 'تعذر إلغاء فاتورة البيع')),
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
+      setCancelError(extractApiErrorMessage(err, 'تعذر إلغاء فاتورة البيع'))
+    },
   })
 
   const invoices = listQuery.data?.data ?? []

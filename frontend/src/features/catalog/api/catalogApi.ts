@@ -28,16 +28,28 @@ export async function fetchItems(
   return response.data
 }
 
-export async function createItemRequest(payload: SaveItemPayload): Promise<CatalogItem> {
-  const response = await apiClient.post<ApiEnvelope<CatalogItem>>('/items', payload)
+export async function createItemRequest(
+  payload: SaveItemPayload,
+  idempotencyKey?: string,
+): Promise<CatalogItem> {
+  const response = await apiClient.post<ApiEnvelope<CatalogItem>>(
+    '/items',
+    payload,
+    idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+  )
   return response.data.data
 }
 
 export async function updateItemRequest(
   id: number,
   payload: SaveItemPayload,
+  idempotencyKey?: string,
 ): Promise<CatalogItem> {
-  const response = await apiClient.put<ApiEnvelope<CatalogItem>>(`/items/${id}`, payload)
+  const response = await apiClient.put<ApiEnvelope<CatalogItem>>(
+    `/items/${id}`,
+    payload,
+    idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined,
+  )
   return response.data.data
 }
 

@@ -57,9 +57,11 @@ export function ItemFormModal({
     <ModalDialog
       title={editingItem ? `تعديل صنف: ${editingItem.name}` : 'إضافة صنف جديد'}
       description="أدخل اسم الصنف ووحدته ووصفه. الكود يتولد تلقائياً لو تركته فارغاً."
+      isSaving={vm.isSaving}
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">
+        <fieldset disabled={vm.isSaving} className="space-y-4">
         {vm.status ? <AlertBanner variant={vm.status.type} message={vm.status.text} /> : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -192,6 +194,7 @@ export function ItemFormModal({
           </label>
         ) : null}
 
+        </fieldset>
         <ModalFormActions
           onCancel={onClose}
           isSaving={vm.isSaving}

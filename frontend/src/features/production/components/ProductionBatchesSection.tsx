@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
@@ -20,6 +20,7 @@ export function ProductionBatchesSection() {
   const [banner, setBanner] = useState<string | null>(null)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
 
   const listQuery = useQuery({
     queryKey: ['production-batches', factoryKey, page],
@@ -28,8 +29,14 @@ export function ProductionBatchesSection() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelProductionBatchRequest(id, createIdempotencyKey()),
-    onSuccess: async (cancelled) => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return cancelProductionBatchRequest(id, key)
+    },
+    onSuccess: async (cancelled, id) => {
+      cancelKeysRef.current.delete(id)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['production-batches', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
@@ -39,7 +46,11 @@ export function ProductionBatchesSection() {
       setErrorBanner(null)
       setBanner(`تم إلغاء إذن التقفيل ${cancelled.batch_code} واسترجاع الخامات للمخزن`)
     },
-    onError: (err) => setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء إذن التقفيل')),
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
+      setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء إذن التقفيل'))
+    },
   })
 
   const batches = listQuery.data?.data ?? []

@@ -61,6 +61,7 @@ export function ExpensesPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
 
   const query = useQuery({
     queryKey: ['expenses', factoryKey, filterCat, filterFrom, filterTo],
@@ -129,17 +130,24 @@ export function ExpensesPage() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) =>
-      apiClient.post(`/expenses/${id}/cancel`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
-      }),
-    onSuccess: async () => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return apiClient.post(`/expenses/${id}/cancel`, undefined, {
+        headers: { 'Idempotency-Key': key },
+      })
+    },
+    onSuccess: async (_res, id) => {
+      cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       setErrorBanner(null)
       await invalidate()
       setBanner('تم إلغاء المصروف بنجاح')
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
       setConfirmCancelId(null)
       setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء المصروف'))
     },

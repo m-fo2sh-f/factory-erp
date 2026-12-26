@@ -40,9 +40,11 @@ export function PartyFormModal({
           ? 'حدد المبلغ إن كان على التاجر حساب قديم قبل بداية البرنامج.'
           : 'حدد المبلغ إن كان للمورد حساب قديم قبل بداية البرنامج.'
       }
+      isSaving={vm.isSaving}
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">
+        <fieldset disabled={vm.isSaving} className="space-y-4">
         {vm.status ? <AlertBanner variant={vm.status.type} message={vm.status.text} /> : null}
 
         {!editingParty ? (
@@ -156,6 +158,7 @@ export function PartyFormModal({
           </label>
         ) : null}
 
+        </fieldset>
         <ModalFormActions
           onCancel={onClose}
           isSaving={vm.isSaving}

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { FormStatusMessage } from '../../../shared/types/forms'
 import { formatQty } from '../../../shared/utils/formatters'
 import {
@@ -51,6 +51,7 @@ export function useItemForm(
   const [defaultSalePrice, setDefaultSalePrice] = useState(editingItem?.default_sale_price ?? '')
   const [isActive, setIsActive] = useState(editingItem?.is_active ?? true)
   const [status, setStatus] = useState<FormStatusMessage>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const handleTypeChange = (nextType: ItemType) => {
     setType(nextType)
@@ -78,14 +79,22 @@ export function useItemForm(
           type === 'finished' ? defaultSalePrice.trim() || null : null,
         is_active: isActive,
       }
+      const sig = JSON.stringify({ id: editingItem?.id ?? null, ...payload })
+      const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key }
 
-      return editingItem ? updateItemRequest(editingItem.id, payload) : createItemRequest(payload)
+      return editingItem
+        ? updateItemRequest(editingItem.id, payload, key)
+        : createItemRequest(payload, key)
     },
     onSuccess: async () => {
+      submitKeyRef.current = null
       await queryClient.invalidateQueries({ queryKey: ['items', factoryKey] })
       onSuccess()
     },
     onError: (error) => {
+      const httpStatus = (error as { response?: { status?: number } })?.response?.status
+      if (httpStatus && httpStatus >= 400 && httpStatus < 500) submitKeyRef.current = null
       setStatus({
         type: 'error',
         text: extractApiErrorMessage(error, 'تعذر حفظ بيانات الصنف'),

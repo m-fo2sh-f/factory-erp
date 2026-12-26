@@ -19,6 +19,11 @@ export function SalesInvoicePrintView({ invoice, settings }: SalesInvoicePrintVi
 
   return (
     <section className="print-only text-black" dir="rtl">
+      {invoice.status === 'cancelled' ? (
+        <div className="mb-3 rounded border-2 border-red-700 bg-red-50 px-3 py-2 text-center text-sm font-extrabold text-red-800">
+          فاتورة ملغاة — لا يُعتد بها محاسبياً
+        </div>
+      ) : null}
       <div className="mb-3 flex items-start justify-between border-b-2 border-slate-900 pb-2">
         <div>
           <h1 className="text-base font-bold">{settings?.factory_name || 'مصنع الطنطاوي'}</h1>

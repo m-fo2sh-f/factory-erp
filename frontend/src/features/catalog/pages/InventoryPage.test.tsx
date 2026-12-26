@@ -192,6 +192,7 @@ describe('InventoryPage', () => {
           default_cost_price: '122.50',
           default_sale_price: null,
         }),
+        expect.any(String),
       )
       expect(screen.getByText('تم إضافة الصنف بنجاح')).toBeInTheDocument()
     })

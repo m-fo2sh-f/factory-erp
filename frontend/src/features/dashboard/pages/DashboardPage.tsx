@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { TextInputField } from '../../../shared/components/FormField'
@@ -48,6 +48,15 @@ export function DashboardPage() {
   const [to, setTo] = useState(todayIso())
   const [chequeMsg, setChequeMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [confirmCheque, setConfirmCheque] = useState<{ kind: 'clear' | 'bounce'; id: number } | null>(null)
+  const chequeKeyRef = useRef<Map<string, string>>(new Map())
+  const getChequeKey = (action: string, id: number): string => {
+    const k = `${action}:${id}`
+    const existing = chequeKeyRef.current.get(k)
+    if (existing) return existing
+    const created = createIdempotencyKey()
+    chequeKeyRef.current.set(k, created)
+    return created
+  }
 
   const query = useQuery({
     queryKey: ['analytics', factoryKey, from, to],
@@ -71,14 +80,17 @@ export function DashboardPage() {
   const clearCheque = useMutation({
     mutationFn: (id: number) =>
       apiClient.post(`/payments/${id}/clear`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
+        headers: { 'Idempotency-Key': getChequeKey('clear', id) },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_res, id) => {
+      chequeKeyRef.current.delete(`clear:${id}`)
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تأكيد تحصيل الشيك وتحديث الأرصدة' })
       await refreshAll()
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) chequeKeyRef.current.delete(`clear:${id}`)
       setConfirmCheque(null)
       setChequeMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تأكيد تحصيل الشيك') })
     },
@@ -87,14 +99,17 @@ export function DashboardPage() {
   const bounceCheque = useMutation({
     mutationFn: (id: number) =>
       apiClient.post(`/payments/${id}/bounce`, undefined, {
-        headers: { 'Idempotency-Key': createIdempotencyKey() },
+        headers: { 'Idempotency-Key': getChequeKey('bounce', id) },
       }),
-    onSuccess: async () => {
+    onSuccess: async (_res, id) => {
+      chequeKeyRef.current.delete(`bounce:${id}`)
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تسجيل ارتداد الشيك' })
       await refreshAll()
     },
-    onError: (err) => {
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) chequeKeyRef.current.delete(`bounce:${id}`)
       setConfirmCheque(null)
       setChequeMsg({ type: 'error', text: extractApiErrorMessage(err, 'تعذر تسجيل ارتداد الشيك') })
     },

@@ -11,7 +11,14 @@ export function focusFirstFieldError(
     if (!id) continue
     const el = document.getElementById(id)
     if (el && typeof el.focus === 'function') {
-      el.focus()
+      if (el.matches(':disabled')) {
+        window.setTimeout(() => {
+          const refreshed = document.getElementById(id)
+          if (refreshed && !refreshed.matches(':disabled')) refreshed.focus()
+        }, 0)
+      } else {
+        el.focus()
+      }
       return
     }
   }

@@ -80,14 +80,25 @@ export function ShopFloorIssuesSection() {
     },
   })
 
+  const cancelKeysRef = useRef<Map<number, string>>(new Map())
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelShopFloorIssueRequest(id, createIdempotencyKey()),
-    onSuccess: async (cancelled) => {
+    mutationFn: (id: number) => {
+      const existing = cancelKeysRef.current.get(id)
+      const key = existing ?? createIdempotencyKey()
+      if (!existing) cancelKeysRef.current.set(id, key)
+      return cancelShopFloorIssueRequest(id, key)
+    },
+    onSuccess: async (cancelled, id) => {
+      cancelKeysRef.current.delete(id)
       await invalidate()
       setErrorBanner(null)
       setBanner(`تم إلغاء إذن الصرف ${cancelled.issue_number} واسترجاع الكميات للمخزن`)
     },
-    onError: (err) => setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء إذن الصرف')),
+    onError: (err, id) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) cancelKeysRef.current.delete(id)
+      setErrorBanner(extractApiErrorMessage(err, 'تعذر إلغاء إذن الصرف'))
+    },
   })
 
   const handleSubmit = (e: FormEvent) => {
