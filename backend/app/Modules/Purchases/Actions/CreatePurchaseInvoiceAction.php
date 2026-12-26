@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Purchases\Actions;
 
+use App\Modules\Auth\Models\User;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
@@ -12,6 +13,8 @@ use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Purchases\Services\PurchaseDiscountAllocator;
 use App\Modules\Purchases\Services\PurchaseInvoiceLinePreparer;
 use App\Modules\Purchases\Services\PurchaseInvoiceWriter;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +49,9 @@ final class CreatePurchaseInvoiceAction
                 : null;
             $supplierRef = StringNormalizer::nullableTrim($data['supplier_invoice_ref'] ?? null);
 
+            DatePolicyGuard::assertAllowed($invoiceDate, 'invoice_date');
+            $actorRole = (string) (User::query()->whereKey($userId)->value('role') ?? 'owner');
+
             // Lock ordering step 1: parties
             $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();
             if ($party === null || $party->type !== 'supplier') {
@@ -62,7 +68,7 @@ final class CreatePurchaseInvoiceAction
             $previousBalance = DecimalMath::money((string) $party->current_balance);
 
             // Lock ordering step 2: items ascending inside linePreparer
-            $prepared = $this->linePreparer->prepareAndLock(array_values((array) $data['items']));
+            $prepared = $this->linePreparer->prepareAndLock(array_values((array) $data['items']), $actorRole);
             $invoiceSubtotal = $prepared['invoice_subtotal'];
 
             if (DecimalMath::gt($discount, $invoiceSubtotal)) {
@@ -117,6 +123,16 @@ final class CreatePurchaseInvoiceAction
             ], $prepared['lines']);
 
             $invoice = $written['invoice'];
+            foreach ($prepared['overrides'] as $override) {
+                AuditLogger::log(
+                    action: 'purchase_invoice.override',
+                    entityType: 'purchase_invoice',
+                    entityId: $invoice->id,
+                    userId: $userId,
+                    reason: $override['reason'],
+                    after: ['item_id' => $override['item_id'], ...$override['after']],
+                );
+            }
             foreach ($written['items'] as $idx => $invoiceItem) {
                 $unitCost = DecimalMath::costPerUnit($effectiveLineCosts[$idx], (string) $invoiceItem->quantity);
 

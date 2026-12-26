@@ -15,6 +15,8 @@ interface FactoryInfoFormProps {
   onAddressChange: (value: string) => void
   footerNotes: string
   onFooterNotesChange: (value: string) => void
+  periodClosedThrough: string
+  onPeriodClosedThroughChange: (value: string) => void
   status: FormStatusMessage
   isSaving: boolean
   onSubmit: (event: FormEvent) => void
@@ -31,6 +33,8 @@ export function FactoryInfoForm({
   onAddressChange,
   footerNotes,
   onFooterNotesChange,
+  periodClosedThrough,
+  onPeriodClosedThroughChange,
   status,
   isSaving,
   onSubmit,
@@ -90,6 +94,21 @@ export function FactoryInfoForm({
         onChange={onFooterNotesChange}
         placeholder="مثال: أي ملاحظة أو تنبيه ثابت يظهر في آخر الفاتورة المطبوعة"
       />
+
+      <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3.5">
+        <TextInputField
+          id="period_closed_through"
+          label="إقفال الفترة المحاسبية حتى تاريخ (اختياري)"
+          type="date"
+          dir="ltr"
+          compact
+          value={periodClosedThrough}
+          onChange={onPeriodClosedThroughChange}
+        />
+        <p className="mt-1 text-xs text-amber-900">
+          يمنع إضافة أو تعديل أو إلغاء أي فواتير أو دفعات أو مرتجعات بتاريخ يساوي أو يسبق هذا التاريخ لحماية تقارير الأشهر المقفلة.
+        </p>
+      </div>
 
       <div className="pt-1">
         <button

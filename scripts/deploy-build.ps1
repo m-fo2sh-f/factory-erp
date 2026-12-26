@@ -10,7 +10,7 @@ $DistDir     = Join-Path $FrontendDir "dist"
 Write-Host "Building React frontend in $FrontendDir ..."
 Push-Location $FrontendDir
 try {
-    & npm run build
+    & npm.cmd run build
     if ($LASTEXITCODE -ne 0) {
         throw "Frontend build failed (exit code $LASTEXITCODE). Live directory was NOT modified."
     }

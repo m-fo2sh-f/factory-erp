@@ -8,7 +8,10 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Production\Models\StockAdjustment;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,12 +22,14 @@ final class CancelStockAdjustmentAction
         private readonly StockLotReceiverInterface $stockReceiver,
         private readonly StockLotIssuerInterface $stockIssuer,
         private readonly StockBucketServiceInterface $stockBuckets,
+        private readonly DamagedLotLedgerService $damagedLots,
     ) {}
 
     public function execute(int $adjustmentId, int $userId): StockAdjustment
     {
         return DB::transaction(function () use ($adjustmentId, $userId): StockAdjustment {
             $adj = StockAdjustment::query()->where('id', $adjustmentId)->lockForUpdate()->firstOrFail();
+            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'adjustment');
             if ($adj->status === 'cancelled') {
                 throw ValidationException::withMessages([
                     'adjustment' => ['تم إلغاء حركة التسوية هذه مسبقاً'],
@@ -78,6 +83,15 @@ final class CancelStockAdjustmentAction
                     createdBy: $userId,
                     notes: "إلغاء إصلاح توالف {$adj->adjustment_number}",
                 );
+                $this->damagedLots->restoreOnCancel(
+                    itemId: (int) $adj->item_id,
+                    sourceType: 'stock_adjustment_cancel',
+                    sourceId: $adj->id,
+                    quantity: $absQty,
+                    unitCost: $unitCost,
+                    receivedDate: now()->toDateString(),
+                    notes: "إرجاع للتوالف لإلغاء {$adj->adjustment_number}",
+                );
                 $this->stockBuckets->receiveDamaged(
                     itemId: (int) $adj->item_id,
                     quantity: $absQty,
@@ -88,6 +102,15 @@ final class CancelStockAdjustmentAction
                     notes: "إرجاع للتوالف لإلغاء {$adj->adjustment_number}",
                 );
             } elseif ($type === 'damaged_writeoff') {
+                $this->damagedLots->restoreOnCancel(
+                    itemId: (int) $adj->item_id,
+                    sourceType: 'stock_adjustment_cancel',
+                    sourceId: $adj->id,
+                    quantity: $absQty,
+                    unitCost: $unitCost,
+                    receivedDate: now()->toDateString(),
+                    notes: "إلغاء إعدام توالف {$adj->adjustment_number}",
+                );
                 $this->stockBuckets->receiveDamaged(
                     itemId: (int) $adj->item_id,
                     quantity: $absQty,
@@ -100,6 +123,14 @@ final class CancelStockAdjustmentAction
             }
 
             $adj->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'stock_adjustment.cancelled',
+                entityType: 'stock_adjustment',
+                entityId: $adj->id,
+                userId: $userId,
+                reason: "إلغاء تسوية {$adj->adjustment_number}",
+            );
 
             return $adj->load(['item:id,code,name,unit,type', 'supplier:id,name']);
         });

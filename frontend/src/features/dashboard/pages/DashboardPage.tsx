@@ -168,51 +168,62 @@ export function DashboardPage() {
         <AlertBanner variant="error" message="تعذر تحميل الإحصائيات من الكمبيوتر الرئيسي للمصنع" />
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">صافي المبيعات (بعد المرتجعات)</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
-            <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
+      {query.isLoading ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="جاري تحميل الإحصائيات">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="animate-pulse rounded-xl border border-slate-200 bg-white p-4">
+              <div className="h-3 w-36 rounded bg-slate-200" />
+              <div className="mt-3 h-7 w-28 rounded bg-slate-200" />
+            </div>
+          ))}
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">صافي المشتريات (بعد المرتجعات)</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
-            <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">صافي المبيعات (بعد المرتجعات)</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">
+              <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">صافي المشتريات (بعد المرتجعات)</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">
+              <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">المصروفات اليومية والرواتب</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900">
+              <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">صافي الربح التقديري للفترة</p>
+            <p className={`mt-1 text-2xl font-bold ${netProfitNeg ? 'text-red-700' : 'text-emerald-800'}`}>
+              {netProfitNeg ? '− ' : ''}
+              <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">لينا بره عند التجار</p>
+            <p className="mt-1 text-2xl font-bold text-[#1E3A5F]">
+              <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-600">علينا للموردين</p>
+            <p className="mt-1 text-2xl font-bold text-amber-800">
+              <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span>{' '}
+              <span className="text-xs font-medium text-slate-500">جنيه</span>
+            </p>
+          </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">المصروفات اليومية والرواتب</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
-            <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">صافي الربح التقديري للفترة</p>
-          <p className={`mt-1 text-2xl font-bold ${netProfitNeg ? 'text-red-700' : 'text-emerald-800'}`}>
-            {netProfitNeg ? '− ' : ''}
-            <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">لينا بره عند التجار</p>
-          <p className="mt-1 text-2xl font-bold text-[#1E3A5F]">
-            <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-600">علينا للموردين</p>
-          <p className="mt-1 text-2xl font-bold text-amber-800">
-            <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span>{' '}
-            <span className="text-xs font-medium text-slate-500">جنيه</span>
-          </p>
-        </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-4">

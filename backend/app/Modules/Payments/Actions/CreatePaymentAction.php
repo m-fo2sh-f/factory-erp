@@ -7,6 +7,7 @@ namespace App\Modules\Payments\Actions;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Models\Payment;
+use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -49,6 +50,7 @@ final class CreatePaymentAction
             }
 
             $paymentDate = (string) $data['payment_date'];
+            DatePolicyGuard::assertAllowed($paymentDate, 'payment_date');
             $paymentNumber = $this->sequences->next('payment', 'PAY', 6);
             $direction = $party->type === 'trader' ? 'in' : 'out';
             $notes = StringNormalizer::nullableTrim($data['notes'] ?? null);

@@ -11,6 +11,7 @@ use App\Modules\Payments\Models\Payment;
 use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Support\Audit\AuditLogger;
 use App\Support\Http\ApiResponse;
 use App\Support\Text\StringNormalizer;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,8 @@ use Throwable;
 
 final class AttachmentsController
 {
+    private const int MAX_DIMENSION = 8000;
+
     /** @var array<string, class-string> */
     private const array ATTACHABLE_MODELS = [
         'purchase_invoice' => PurchaseInvoice::class,
@@ -43,6 +46,7 @@ final class AttachmentsController
         ]);
 
         $rows = Attachment::query()
+            ->whereNull('deleted_at')
             ->where('attachable_type', $validated['attachable_type'])
             ->where('attachable_id', (int) $validated['attachable_id'])
             ->orderByDesc('id')
@@ -87,13 +91,52 @@ final class AttachmentsController
 
         /** @var UploadedFile $file */
         $file = $validated['file'];
+        $realPath = $file->getRealPath();
+        $imgInfo = $realPath !== false ? @getimagesize($realPath) : false;
+        if ($imgInfo === false || $imgInfo[0] < 1 || $imgInfo[1] < 1) {
+            throw ValidationException::withMessages([
+                'file' => ['الملف المرفوع ليس صورة صالحة'],
+            ]);
+        }
+        if ($imgInfo[0] > self::MAX_DIMENSION || $imgInfo[1] > self::MAX_DIMENSION) {
+            throw ValidationException::withMessages([
+                'file' => ['أبعاد الصورة كبيرة جداً (الحد الأقصى 8000×8000 بكسل)'],
+            ]);
+        }
+
+        $allowedImageTypes = [
+            IMAGETYPE_JPEG => ['ext' => 'jpg', 'mime' => 'image/jpeg'],
+            IMAGETYPE_PNG => ['ext' => 'png', 'mime' => 'image/png'],
+            IMAGETYPE_WEBP => ['ext' => 'webp', 'mime' => 'image/webp'],
+        ];
+        $imageType = $imgInfo[2] ?? 0;
+        if (! isset($allowedImageTypes[$imageType])) {
+            throw ValidationException::withMessages([
+                'file' => ['نوع الصورة غير مدعوم — يُسمح بـ JPG أو PNG أو WebP فقط'],
+            ]);
+        }
+
+        $ext = $allowedImageTypes[$imageType]['ext'];
+        $mimeType = $allowedImageTypes[$imageType]['mime'];
         $factoryKey = $factoryContext->key();
-        $ext = strtolower($file->extension() ?: 'jpg');
         $directory = "{$factoryKey}/attachments/".now()->format('Y-m');
         $filename = Str::uuid()->toString().'.'.$ext;
-        $storedPath = $file->storeAs($directory, $filename, 'local');
-        if (! is_string($storedPath) || $storedPath === '') {
-            return ApiResponse::error('تعذر حفظ ملف الصورة على القرص', 500);
+        $storedPath = "{$directory}/{$filename}";
+
+        // Re-encode via GD when available to strip EXIF metadata and neutralize polyglot payloads.
+        $encodedBytes = $this->reencodeCleanImage((string) $realPath, $imageType);
+        if ($encodedBytes !== null) {
+            if (! Storage::disk('local')->put($storedPath, $encodedBytes)) {
+                return ApiResponse::error('تعذر حفظ ملف الصورة على القرص', 500);
+            }
+            $finalSize = strlen($encodedBytes);
+        } else {
+            $storedResult = $file->storeAs($directory, $filename, 'local');
+            if (! is_string($storedResult) || $storedResult === '') {
+                return ApiResponse::error('تعذر حفظ ملف الصورة على القرص', 500);
+            }
+            $storedPath = $storedResult;
+            $finalSize = (int) $file->getSize();
         }
 
         $safeName = self::sanitizeOriginalName($file->getClientOriginalName(), $ext);
@@ -104,8 +147,8 @@ final class AttachmentsController
                 'attachable_id' => $attachableId,
                 'file_path' => $storedPath,
                 'original_name' => $safeName,
-                'mime_type' => $file->getMimeType() ?: 'image/jpeg',
-                'size_bytes' => (int) $file->getSize(),
+                'mime_type' => $mimeType,
+                'size_bytes' => $finalSize,
                 'caption' => StringNormalizer::nullableTrim($validated['caption'] ?? null),
                 'uploaded_by' => (int) $request->user()?->id,
                 'created_at' => now(),
@@ -129,6 +172,10 @@ final class AttachmentsController
 
     public function file(Attachment $attachment, FactoryContextInterface $factoryContext): StreamedResponse|JsonResponse
     {
+        if ($attachment->deleted_at !== null) {
+            return ApiResponse::error('الصورة المطلوبة محذوفة', 404);
+        }
+
         $factoryPrefix = $factoryContext->key().'/attachments/';
         if (! str_starts_with($attachment->file_path, $factoryPrefix) || ! Storage::disk('local')->exists($attachment->file_path)) {
             return ApiResponse::error('الصورة المطلوبة غير موجودة', 404);
@@ -144,25 +191,75 @@ final class AttachmentsController
         ]);
     }
 
-    public function destroy(Attachment $attachment, FactoryContextInterface $factoryContext): JsonResponse
+    public function destroy(Request $request, Attachment $attachment): JsonResponse
     {
-        $factoryPrefix = $factoryContext->key().'/attachments/';
+        $userId = (int) $request->user()?->id;
 
-        DB::transaction(static function () use ($attachment, $factoryPrefix): void {
+        DB::transaction(static function () use ($attachment, $userId): void {
             $locked = Attachment::query()->whereKey($attachment->id)->lockForUpdate()->firstOrFail();
-            $path = (string) $locked->file_path;
-            $locked->delete();
-
-            if (str_starts_with($path, $factoryPrefix)) {
-                DB::afterCommit(static function () use ($path): void {
-                    if (Storage::disk('local')->exists($path)) {
-                        Storage::disk('local')->delete($path);
-                    }
-                });
+            if ($locked->deleted_at !== null) {
+                throw ValidationException::withMessages(['attachment' => ['الصورة محذوفة مسبقاً']]);
             }
+
+            $locked->update(['deleted_at' => now()]);
+
+            AuditLogger::log(
+                action: 'attachment.deleted',
+                entityType: 'attachment',
+                entityId: $locked->id,
+                userId: $userId,
+                reason: 'حذف مرفق (حذف منطقي مع حفظ الملف للتدقيق)',
+                before: [
+                    'attachable_type' => $locked->attachable_type,
+                    'attachable_id' => $locked->attachable_id,
+                    'original_name' => $locked->original_name,
+                ],
+            );
         });
 
         return ApiResponse::success(null, 'تم حذف الصورة بنجاح');
+    }
+
+    private function reencodeCleanImage(string $path, int $imageType): ?string
+    {
+        if (! function_exists('imagecreatetruecolor')) {
+            return null;
+        }
+
+        $src = match ($imageType) {
+            IMAGETYPE_JPEG => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($path) : false,
+            IMAGETYPE_PNG => function_exists('imagecreatefrompng') ? @imagecreatefrompng($path) : false,
+            IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
+            default => false,
+        };
+
+        if ($src === false) {
+            return null;
+        }
+
+        ob_start();
+        try {
+            $ok = match ($imageType) {
+                IMAGETYPE_JPEG => imagejpeg($src, null, 88),
+                IMAGETYPE_PNG => (static function () use ($src): bool {
+                    imagealphablending($src, false);
+                    imagesavealpha($src, true);
+
+                    return imagepng($src, null, 6);
+                })(),
+                IMAGETYPE_WEBP => function_exists('imagewebp') && imagewebp($src, null, 88),
+                default => false,
+            };
+            $bytes = ob_get_clean();
+            imagedestroy($src);
+
+            return ($ok && is_string($bytes) && $bytes !== '') ? $bytes : null;
+        } catch (Throwable) {
+            ob_end_clean();
+            imagedestroy($src);
+
+            return null;
+        }
     }
 
     private static function sanitizeOriginalName(string $rawName, string $fallbackExt): string

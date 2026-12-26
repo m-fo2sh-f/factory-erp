@@ -9,6 +9,7 @@ interface ModalDialogProps {
   children: ReactNode
   maxWidthClass?: string
   hideHeaderOnPrint?: boolean
+  hasUnsavedChanges?: boolean
 }
 
 export function ModalDialog({
@@ -18,21 +19,73 @@ export function ModalDialog({
   children,
   maxWidthClass = 'max-w-lg',
   hideHeaderOnPrint = false,
+  hasUnsavedChanges = false,
 }: ModalDialogProps) {
   const onCloseRef = useRef(onClose)
+  const dirtyRef = useRef(hasUnsavedChanges)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     onCloseRef.current = onClose
   }, [onClose])
 
   useEffect(() => {
+    dirtyRef.current = hasUnsavedChanges
+  }, [hasUnsavedChanges])
+
+  const requestClose = () => {
+    if (dirtyRef.current) {
+      const ok = window.confirm('لديك بيانات غير محفوظة في النموذج — هل تريد الإغلاق وفقدان التعديلات؟')
+      if (!ok) return
+    }
+    onCloseRef.current()
+  }
+
+  useEffect(() => {
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const panel = panelRef.current
+    if (panel) {
+      const firstFocusable = panel.querySelector<HTMLElement>(
+        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+      )
+      firstFocusable?.focus()
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (dirtyRef.current) {
+          const ok = window.confirm('لديك بيانات غير محفوظة في النموذج — هل تريد الإغلاق وفقدان التعديلات؟')
+          if (!ok) return
+        }
         onCloseRef.current()
+        return
+      }
+
+      if (event.key === 'Tab' && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
+
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      previousFocusRef.current?.focus?.()
+    }
   }, [])
 
   return createPortal(
@@ -42,8 +95,9 @@ export function ModalDialog({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="fixed inset-0" onClick={onClose} />
+      <div className="fixed inset-0" onClick={requestClose} />
       <div
+        ref={panelRef}
         className={`relative z-10 flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-slate-200 bg-white shadow-lg sm:rounded-xl ${maxWidthClass}`}
       >
         <div
@@ -60,7 +114,7 @@ export function ModalDialog({
           <button
             type="button"
             aria-label="إغلاق النافذة"
-            onClick={onClose}
+            onClick={requestClose}
             className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
           >
             <X className="h-5 w-5" />

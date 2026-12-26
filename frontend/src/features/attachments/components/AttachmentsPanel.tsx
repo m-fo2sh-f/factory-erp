@@ -76,6 +76,8 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
   const { factoryKey } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [lastFailedFile, setLastFailedFile] = useState<File | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['attachments', factoryKey, attachableType, attachableId],
@@ -91,22 +93,48 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
 
   const uploadMutation = useMutation({
     mutationFn: async (rawFile: File) => {
+      if (!rawFile.type.startsWith('image/')) {
+        throw new Error('يرجى اختيار ملف صورة صالح (JPG / PNG / WebP)')
+      }
+      if (rawFile.size > 15 * 1024 * 1024) {
+        throw new Error('حجم الصورة الأصلي كبير جداً (الحد الأقصى 15 ميجابايت)')
+      }
+      setUploadProgress(10)
       const compressed = await compressImageToJpeg(rawFile)
+      if (compressed.size > 10 * 1024 * 1024) {
+        throw new Error('حجم الصورة بعد الضغط لا يزال أكبر من 10 ميجابايت')
+      }
       const formData = new FormData()
       formData.append('attachable_type', attachableType)
       formData.append('attachable_id', String(attachableId))
       formData.append('file', compressed)
       await apiClient.post('/attachments', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 45000,
+        onUploadProgress: (evt) => {
+          if (evt.total && evt.total > 0) {
+            setUploadProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)))
+          }
+        },
       })
     },
     onSuccess: async () => {
       setError(null)
+      setLastFailedFile(null)
+      setUploadProgress(null)
       await queryClient.invalidateQueries({
         queryKey: ['attachments', factoryKey, attachableType, attachableId],
       })
     },
-    onError: (err) => setError(extractApiErrorMessage(err, 'تعذر رفع الصورة')),
+    onError: (err, rawFile) => {
+      setUploadProgress(null)
+      setLastFailedFile(rawFile)
+      setError(
+        err instanceof Error && !('isAxiosError' in err)
+          ? err.message
+          : extractApiErrorMessage(err, 'تعذر رفع الصورة'),
+      )
+    },
   })
 
   const deleteMutation = useMutation({
@@ -147,7 +175,30 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
         </label>
       </div>
 
-      {error ? <p className="text-xs font-semibold text-red-700">{error}</p> : null}
+      {uploadProgress !== null ? (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+          <div
+            className="h-full bg-[#1E3A5F] transition-all"
+            style={{ width: `${uploadProgress}%` }}
+          />
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-red-700">
+          <span>{error}</span>
+          {lastFailedFile ? (
+            <button
+              type="button"
+              disabled={uploadMutation.isPending}
+              onClick={() => uploadMutation.mutate(lastFailedFile)}
+              className="rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
+            >
+              إعادة المحاولة
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {items.length > 0 ? (
         <div className="flex flex-wrap gap-2">

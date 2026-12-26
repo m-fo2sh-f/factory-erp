@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Auth\Actions;
 
 use App\Modules\Auth\Models\User;
+use App\Support\Audit\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -37,7 +38,15 @@ final class UpdatePasswordAction
             if ($currentTokenId !== null) {
                 $tokensQuery->where('id', '!=', $currentTokenId);
             }
-            $tokensQuery->delete();
+            $revokedCount = $tokensQuery->delete();
+
+            AuditLogger::log(
+                action: 'auth.password_changed',
+                entityType: 'user',
+                entityId: $lockedUser->id,
+                userId: $lockedUser->id,
+                after: ['other_sessions_revoked' => $revokedCount],
+            );
         });
     }
 }

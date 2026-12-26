@@ -1,5 +1,6 @@
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { useAuth } from '../../auth/hooks/useAuth'
+import { ActiveSessionsPanel } from '../components/ActiveSessionsPanel'
 import { FactoryInfoForm } from '../components/FactoryInfoForm'
 import { InvoiceHeaderPreview } from '../components/InvoiceHeaderPreview'
 import { PasswordForm } from '../components/PasswordForm'
@@ -30,6 +31,8 @@ function FactoryInfoSection({
           onAddressChange={vm.setAddress}
           footerNotes={vm.footerNotes}
           onFooterNotesChange={vm.setFooterNotes}
+          periodClosedThrough={vm.periodClosedThrough}
+          onPeriodClosedThroughChange={vm.setPeriodClosedThrough}
           status={vm.status}
           isSaving={vm.isSaving}
           onSubmit={vm.handleSubmit}
@@ -57,7 +60,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="إعدادات المصنع"
-        description="تعديل اسم المصنع وبيانات الفاتورة المطبوعة وكلمة المرور بشكل مستقل تماماً عن المصنع الآخر."
+        description={`تعديل اسم المصنع وبيانات الفاتورة المطبوعة وإقفال الفترة وكلمة المرور بشكل مستقل. (الإصدار ${settings?.app_version ?? '1.1.0'})`}
       />
 
       <FactoryInfoSection
@@ -77,6 +80,8 @@ export function SettingsPage() {
         isSaving={passwordVm.isSaving}
         onSubmit={passwordVm.handleSubmit}
       />
+
+      <ActiveSessionsPanel />
     </div>
   )
 }

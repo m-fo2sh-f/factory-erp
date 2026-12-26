@@ -11,6 +11,8 @@ use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Returns\Models\ReturnDocument;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -70,6 +72,7 @@ final class CancelPurchaseInvoiceAction
             }
 
             $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($today, 'invoice');
 
             $this->partyLedger->appendEntry(
                 partyId: (int) $invoice->party_id,
@@ -93,6 +96,15 @@ final class CancelPurchaseInvoiceAction
             );
 
             $invoice->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'purchase_invoice.cancelled',
+                entityType: 'purchase_invoice',
+                entityId: $invoice->id,
+                userId: $userId,
+                reason: "إلغاء فاتورة شراء {$invoice->invoice_number}",
+                after: ['invoice_number' => $invoice->invoice_number, 'total_amount' => (string) $invoice->total_amount],
+            );
 
             return $invoice->load(['supplier:id,name,phone', 'items.item:id,code,name,unit,type']);
         });

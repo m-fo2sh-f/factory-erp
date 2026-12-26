@@ -35,6 +35,8 @@ final class ItemResource extends JsonResource
             'min_stock' => $minStock,
             'is_low_stock' => $this->is_active && DecimalMath::isPositive($minStock) && DecimalMath::lte($currentStock, $minStock),
             'default_cost_price' => DecimalMath::money((string) $this->default_cost_price),
+            'weighted_avg_cost' => $this->getAttribute('weighted_avg_cost'),
+            'latest_lot_cost' => $this->getAttribute('latest_lot_cost'),
             'default_sale_price' => $this->default_sale_price !== null
                 ? DecimalMath::money((string) $this->default_sale_price)
                 : null,

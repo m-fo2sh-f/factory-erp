@@ -22,6 +22,7 @@ final class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'username' => $this->username,
+            'role' => (string) ($this->role ?? 'owner'),
             'is_active' => $this->is_active,
         ];
     }

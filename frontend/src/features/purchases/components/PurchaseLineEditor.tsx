@@ -155,6 +155,20 @@ export function PurchaseLineEditor({
           <strong className="num-ltr text-slate-900">{formatMoney(preview.effectiveSubtotal)}</strong> جنيه
         </span>
       </div>
+      {selectedItem && line.unit_price.trim() !== '' && Number(selectedItem.default_cost_price) > 0 ? (() => {
+        const refPrice = Number(selectedItem.default_cost_price)
+        const enteredPrice = Number(line.unit_price)
+        if (!Number.isFinite(enteredPrice) || enteredPrice <= 0) return null
+        const diffPct = Math.abs((enteredPrice - refPrice) / refPrice) * 100
+        if (diffPct >= 5) {
+          return (
+            <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+              تنبيه تغيّر سعر: السعر المرجعي بالمخزن {formatMoney(selectedItem.default_cost_price)} ج — تأكد من مطابقة سعر فاتورة المورد.
+            </p>
+          )
+        }
+        return null
+      })() : null}
     </div>
   )
 }

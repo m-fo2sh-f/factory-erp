@@ -7,11 +7,14 @@ namespace App\Modules\Sales\Actions;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Returns\Models\ReturnDocument;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +24,7 @@ final class CancelSalesInvoiceAction
     public function __construct(
         private readonly StockLotIssuerInterface $stockIssuer,
         private readonly StockBucketServiceInterface $stockBuckets,
+        private readonly DamagedLotLedgerService $damagedLots,
         private readonly PartyLedgerInterface $partyLedger,
         private readonly PaymentRecorderInterface $paymentRecorder,
     ) {}
@@ -64,6 +68,15 @@ final class CancelSalesInvoiceAction
                         notes: "إلغاء فاتورة بيع {$invoice->invoice_number}",
                     );
                 } else {
+                    $this->damagedLots->restoreOnCancel(
+                        itemId: (int) $line->item_id,
+                        sourceType: 'sales_invoice_cancel',
+                        sourceId: $invoice->id,
+                        quantity: (string) $line->quantity,
+                        unitCost: '0.0000',
+                        receivedDate: now()->toDateString(),
+                        notes: "إلغاء بيع فرز تاني فاتورة {$invoice->invoice_number}",
+                    );
                     $this->stockBuckets->receiveDamaged(
                         itemId: (int) $line->item_id,
                         quantity: (string) $line->quantity,
@@ -77,6 +90,7 @@ final class CancelSalesInvoiceAction
             }
 
             $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($today, 'invoice');
 
             $this->partyLedger->appendEntry(
                 partyId: (int) $invoice->party_id,
@@ -100,6 +114,15 @@ final class CancelSalesInvoiceAction
             );
 
             $invoice->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'sales_invoice.cancelled',
+                entityType: 'sales_invoice',
+                entityId: $invoice->id,
+                userId: $userId,
+                reason: "إلغاء فاتورة بيع {$invoice->invoice_number}",
+                after: ['invoice_number' => $invoice->invoice_number, 'total_amount' => (string) $invoice->total_amount],
+            );
 
             return $invoice->load(['trader:id,name,phone', 'items.item:id,code,name,unit']);
         });

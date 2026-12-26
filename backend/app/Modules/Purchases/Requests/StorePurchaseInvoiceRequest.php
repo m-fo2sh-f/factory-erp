@@ -37,6 +37,7 @@ final class StorePurchaseInvoiceRequest extends FormRequest
             'items.*.tare_weight' => ['nullable', 'string', 'regex:/^\d{1,9}(\.\d{1,3})?$/'],
             'items.*.unit_price' => ['required', 'string', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
             'items.*.subtotal' => ['nullable', 'string', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
+            'items.*.override_reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 

@@ -1,11 +1,16 @@
-﻿# Al-Tantawy Factory ERP — Restore Databases & Photos from Backup Archive
+﻿# Al-Tantawy Factory ERP — Safe Restore Databases & Photos from Encrypted Backup Archive
+# Safe default: requires -RestoreDbSuffix (e.g., _restore_test).
+# Overwriting production databases requires BOTH -OverwriteProduction AND -ConfirmPhrase "RESTORE-PRODUCTION".
+
 param(
     [Parameter(Mandatory = $true)]
     [string]$ArchivePath,
-    [string]$PhotosSource    = "",
-    [string]$AppRoot         = "C:\tantawi",
-    [string]$ConfigFile      = "C:\tantawi\scripts\backup-config.ps1",
-    [string]$RestoreDbSuffix = ""
+    [string]$PhotosSource        = "",
+    [string]$AppRoot             = "C:\tantawi",
+    [string]$ConfigFile          = "C:\tantawi\scripts\backup-config.ps1",
+    [string]$RestoreDbSuffix     = "",
+    [switch]$OverwriteProduction,
+    [string]$ConfirmPhrase       = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,8 +23,14 @@ $Databases       = @("tantawi_factory_1", "tantawi_factory_2")
 $ArchivePassword = ""
 
 if (Test-Path $ConfigFile) { . $ConfigFile }
-
 if (-not (Test-Path $ArchivePath)) { throw "ملف الباك أب غير موجود: $ArchivePath" }
+
+# Enforce safe-by-default restore guard
+if ($RestoreDbSuffix -eq "") {
+    if (-not $OverwriteProduction -or $ConfirmPhrase -ne "RESTORE-PRODUCTION") {
+        throw "وضع الأمان مفعّل: للاسترجاع التجريبي مرّر -RestoreDbSuffix ""_drill"". للكتابة فوق الإنتاج مرّر -OverwriteProduction -ConfirmPhrase ""RESTORE-PRODUCTION""."
+    }
+}
 
 function Find-DbClient {
     $found = Get-ChildItem "C:\Program Files\MariaDB*\bin\mariadb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -31,10 +42,31 @@ function Find-DbClient {
     throw "لم يتم العثور على mariadb.exe أو mysql.exe."
 }
 
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 $TmpDir = Join-Path $env:TEMP ("tantawi_restore_" + (Get-Date -Format "yyyyMMddHHmmss"))
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
+$stoppedServices = $false
 
 try {
+    # Take automatic pre-restore backup before touching production DBs
+    if ($RestoreDbSuffix -eq "" -and $OverwriteProduction) {
+        $backupScript = Join-Path $PSScriptRoot "backup-tantawi.ps1"
+        if (Test-Path $backupScript) {
+            Write-Host "جاري أخذ نسخة احتياطية قبل الاسترجاع على الإنتاج..." -ForegroundColor Yellow
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $backupScript -AppRoot $AppRoot -ConfigFile $ConfigFile
+            if ($LASTEXITCODE -ne 0) {
+                throw "فشل أخذ النسخة الاحتياطية القبلية — تم إلغاء الاسترجاع لحماية بيانات الإنتاج."
+            }
+        }
+        foreach ($svcName in @("TantawiWeb", "TantawiPHP")) {
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -eq "Running") {
+                Stop-Service -Name $svcName -Force
+                $stoppedServices = $true
+            }
+        }
+    }
+
     if ($ArchivePath -like "*.7z") {
         $SevenZip = "C:\Program Files\7-Zip\7z.exe"
         if (-not (Test-Path $SevenZip)) { throw "7-Zip غير مثبت لفك تشفير الملف." }
@@ -71,14 +103,18 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "فشل إنشاء قاعدة البيانات $targetDb (exit code $LASTEXITCODE)"
         }
-        # Pass raw UTF-8 bytes directly via cmd stdin redirection (avoids PowerShell 5.1 pipe ASCII mangling & high RAM use)
         $importCmd = "`"$DbExe`" --host=$DbHost --port=$DbPort --user=$DbUser --default-character-set=utf8mb4 $targetDb < `"$sqlFile`""
         & cmd.exe /c $importCmd
         if ($LASTEXITCODE -ne 0) {
             throw "فشل استيراد ملف $db.sql إلى $targetDb (exit code $LASTEXITCODE)"
         }
+
+        # Verify core table row counts right after import
+        $verifySql = "SELECT 'items' t, COUNT(*) c FROM ``$targetDb``.items UNION ALL SELECT 'parties', COUNT(*) FROM ``$targetDb``.parties UNION ALL SELECT 'sales_invoices', COUNT(*) FROM ``$targetDb``.sales_invoices UNION ALL SELECT 'purchase_invoices', COUNT(*) FROM ``$targetDb``.purchase_invoices UNION ALL SELECT 'returns', COUNT(*) FROM ``$targetDb``.returns;"
+        $counts = & $DbExe --host=$DbHost --port=$DbPort --user=$DbUser -N -e $verifySql
         $env:MYSQL_PWD = ""
-        Write-Host "تم استرجاع $targetDb بنجاح." -ForegroundColor Green
+        Write-Host "تم استرجاع $targetDb بنجاح — أعداد السجلات:" -ForegroundColor Green
+        $counts | ForEach-Object { Write-Host "  $_" }
     }
 
     $envBackupFile = Join-Path $TmpDir "backend.env.bak"
@@ -87,18 +123,31 @@ try {
     }
 
     if ($PhotosSource -ne "" -and (Test-Path $PhotosSource)) {
-        $target = Join-Path $AppRoot "backend\storage\app\private"
-        New-Item -ItemType Directory -Force -Path $target | Out-Null
-        & robocopy $PhotosSource $target /E /XF ".gitignore" /NFL /NDL /NJH /NJS /NP | Out-Null
-        if ($LASTEXITCODE -ge 8) {
-            throw "فشل استرجاع مجلد الصور (robocopy exit code $LASTEXITCODE)"
+        if ($RestoreDbSuffix -ne "") {
+            Write-Host "تم تخطي الكتابة على مجلد الصور الحي أثناء الاسترجاع الاختباري (_suffix)." -ForegroundColor Yellow
+        } else {
+            $target = Join-Path $AppRoot "backend\storage\app\private"
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            & robocopy $PhotosSource $target /E /XF ".gitignore" /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) {
+                throw "فشل استرجاع مجلد الصور (robocopy exit code $LASTEXITCODE)"
+            }
+            $restoredCount = @(Get-ChildItem -Path $target -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
+            Write-Host "تم استرجاع مجلد الصور بنجاح (إجمالي $restoredCount صورة)." -ForegroundColor Green
         }
-        $restoredCount = @(Get-ChildItem -Path $target -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
-        Write-Host "تم استرجاع مجلد الصور بنجاح (إجمالي $restoredCount صورة)." -ForegroundColor Green
     }
 
-    Write-Host "اكتملت عملية الاسترجاع بنجاح!" -ForegroundColor Cyan
+    $sw.Stop()
+    Write-Host ("اكتملت عملية الاسترجاع بنجاح في {0:N2} ثانية!" -f $sw.Elapsed.TotalSeconds) -ForegroundColor Cyan
 } finally {
     $env:MYSQL_PWD = ""
+    if ($stoppedServices) {
+        foreach ($svcName in @("TantawiPHP", "TantawiWeb")) {
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne "Running") {
+                Start-Service -Name $svcName -ErrorAction SilentlyContinue
+            }
+        }
+    }
     if (Test-Path $TmpDir) { Remove-Item -Path $TmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

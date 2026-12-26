@@ -7,6 +7,8 @@ namespace App\Modules\Production\Actions;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Production\Models\ShopFloorIssue;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,6 +22,7 @@ final class CancelShopFloorIssueAction
     {
         return DB::transaction(function () use ($issueId, $userId): ShopFloorIssue {
             $issue = ShopFloorIssue::query()->where('id', $issueId)->lockForUpdate()->firstOrFail();
+            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'issue');
             if ($issue->status === 'cancelled') {
                 throw ValidationException::withMessages([
                     'issue' => ['تم إلغاء إذن الصرف هذا مسبقاً'],
@@ -45,6 +48,14 @@ final class CancelShopFloorIssueAction
             }
 
             $issue->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'shop_floor_issue.cancelled',
+                entityType: 'shop_floor_issue',
+                entityId: $issue->id,
+                userId: $userId,
+                reason: "إلغاء صرف الصالة {$issue->issue_number}",
+            );
 
             return $issue->load('items.item:id,code,name,unit,type');
         });

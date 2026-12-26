@@ -22,14 +22,22 @@ export async function fetchPurchaseInvoices(
 
 export async function createPurchaseInvoiceRequest(
   payload: CreatePurchaseInvoicePayload,
+  idempotencyKey?: string,
 ): Promise<PurchaseInvoice> {
-  const response = await apiClient.post<ApiEnvelope<PurchaseInvoice>>('/purchase-invoices', payload)
+  const response = await apiClient.post<ApiEnvelope<PurchaseInvoice>>('/purchase-invoices', payload, {
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  })
   return response.data.data
 }
 
-export async function cancelPurchaseInvoiceRequest(invoiceId: number): Promise<PurchaseInvoice> {
+export async function cancelPurchaseInvoiceRequest(
+  invoiceId: number,
+  idempotencyKey?: string,
+): Promise<PurchaseInvoice> {
   const response = await apiClient.post<ApiEnvelope<PurchaseInvoice>>(
     `/purchase-invoices/${invoiceId}/cancel`,
+    undefined,
+    { headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined },
   )
   return response.data.data
 }

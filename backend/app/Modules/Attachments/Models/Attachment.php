@@ -20,6 +20,7 @@ class Attachment extends Model
         'caption',
         'uploaded_by',
         'created_at',
+        'deleted_at',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ class Attachment extends Model
         return [
             'size_bytes' => 'integer',
             'created_at' => 'datetime',
+            'deleted_at' => 'datetime',
         ];
     }
 }

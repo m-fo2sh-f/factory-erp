@@ -11,7 +11,10 @@ const ARABIC_DIGIT_MAP: Record<string, string> = {
 }
 
 export function normalizeDigitsToAscii(value: string): string {
-  return value.replace(/[٠-٩۰-۹]/g, (ch) => ARABIC_DIGIT_MAP[ch] ?? ch)
+  return value
+    .replace(/[٠-٩۰-۹]/g, (ch) => ARABIC_DIGIT_MAP[ch] ?? ch)
+    .replace(/٫/g, '.')
+    .replace(/٬/g, '')
 }
 
 export function isNonNegativeMoney(value: string): boolean {

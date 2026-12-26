@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace App\Modules\Sales\Actions;
 
+use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Models\SalesInvoiceItem;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -24,6 +28,7 @@ final class CreateSalesInvoiceAction
         private readonly NumberSequenceInterface $sequences,
         private readonly StockLotIssuerInterface $stockIssuer,
         private readonly StockBucketServiceInterface $stockBuckets,
+        private readonly DamagedLotLedgerService $damagedLots,
         private readonly PartyLedgerInterface $partyLedger,
         private readonly PaymentRecorderInterface $paymentRecorder,
     ) {}
@@ -46,6 +51,9 @@ final class CreateSalesInvoiceAction
                 ? trim((string) $data['cheque_due_date'])
                 : null;
             $rawLines = array_values((array) $data['items']);
+
+            DatePolicyGuard::assertAllowed($invoiceDate, 'invoice_date');
+            $actorRole = (string) (User::query()->whereKey($userId)->value('role') ?? 'owner');
 
             // Lock ordering step 1: parties
             $party = Party::query()->where('id', $partyId)->lockForUpdate()->first();
@@ -74,8 +82,19 @@ final class CreateSalesInvoiceAction
 
             $preparedLines = [];
             $lineSubtotals = [];
+            $seenBuckets = [];
+            $priceOverrides = [];
 
             foreach ($rawLines as $idx => $line) {
+                $lineBucket = (string) ($line['stock_bucket'] ?? 'normal');
+                $bucketKey = ((int) $line['item_id']).':'.$lineBucket;
+                if (isset($seenBuckets[$bucketKey])) {
+                    throw ValidationException::withMessages([
+                        "items.{$idx}.item_id" => ['هذا الصنف مكرر في نفس الفاتورة بنفس الحالة — اجمع الكمية في سطر واحد'],
+                    ]);
+                }
+                $seenBuckets[$bucketKey] = true;
+
                 /** @var Item|null $item */
                 $item = $lockedItems->get((int) $line['item_id']);
                 if ($item === null) {
@@ -91,6 +110,19 @@ final class CreateSalesInvoiceAction
                 }
 
                 $quotedPrice = DecimalMath::money((string) $line['unit_price']);
+                $overrideReason = StringNormalizer::nullableTrim($line['override_reason'] ?? null);
+                if (! DecimalMath::isPositive($quotedPrice)) {
+                    if ($actorRole !== 'owner' || $overrideReason === null || mb_strlen($overrideReason) < 5) {
+                        throw ValidationException::withMessages([
+                            "items.{$idx}.unit_price" => ['سعر البيع يجب أن يكون أكبر من صفر — إلا بصلاحية صاحب المصنع وسبب موثق'],
+                        ]);
+                    }
+                    $priceOverrides[] = [
+                        'item_id' => $item->id,
+                        'reason' => $overrideReason,
+                        'after' => ['kind' => 'zero_unit_price', 'stock_bucket' => $lineBucket],
+                    ];
+                }
                 $unitPrice = $quotedPrice;
                 $priceMode = (string) ($line['price_mode'] ?? ($item->unit === 'dozen' ? 'dozen' : 'piece'));
                 $rawTotalPieces = isset($line['total_pieces']) && $line['total_pieces'] !== null
@@ -205,6 +237,16 @@ final class CreateSalesInvoiceAction
             ]);
 
             $cogsParts = [];
+            foreach ($priceOverrides as $override) {
+                AuditLogger::log(
+                    action: 'sales_invoice.override',
+                    entityType: 'sales_invoice',
+                    entityId: $invoice->id,
+                    userId: $userId,
+                    reason: $override['reason'],
+                    after: ['item_id' => $override['item_id'], ...$override['after']],
+                );
+            }
             foreach ($preparedLines as $prepared) {
                 $lineRecord = SalesInvoiceItem::query()->create([
                     'sales_invoice_id' => $invoice->id,
@@ -225,6 +267,9 @@ final class CreateSalesInvoiceAction
                     );
                     $lineCogs = $issued['total_cost'];
                 } else {
+                    // Consume DamagedStockLot FIFO for exact lot identity.
+                    // COGS remains 0.00 because sales_return (damaged) already expensed original cost (zero double counting).
+                    $damagedOut = $this->damagedLots->consumeFifo($prepared['item_id'], $prepared['quantity']);
                     $this->stockBuckets->issueDamaged(
                         itemId: $prepared['item_id'],
                         quantity: $prepared['quantity'],
@@ -232,7 +277,7 @@ final class CreateSalesInvoiceAction
                         referenceType: 'sales_invoice',
                         referenceId: $invoice->id,
                         createdBy: $userId,
-                        notes: "بيع فرز تاني فاتورة {$invoiceNumber}",
+                        notes: "بيع فرز تاني فاتورة {$invoiceNumber} (تكلفة مرجعية: {$damagedOut['total_cost']})",
                     );
                     $lineCogs = '0.00';
                 }

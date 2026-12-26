@@ -8,10 +8,13 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Inventory\Models\DamagedStockLot;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Contracts\PaymentRecorderInterface;
 use App\Modules\Returns\Models\ReturnDocument;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +36,7 @@ final class CancelReturnAction
             if ($doc->status === 'cancelled') {
                 throw ValidationException::withMessages(['return' => ['تم إلغاء هذا المرتجع مسبقاً']]);
             }
+            DatePolicyGuard::assertPeriodOpenForCancel($doc->return_date->format('Y-m-d'), 'return');
 
             $lines = $doc->items()->orderBy('id')->get();
             Party::query()->where('id', $doc->party_id)->lockForUpdate()->firstOrFail();
@@ -54,6 +58,18 @@ final class CancelReturnAction
                             notes: "إلغاء مرتجع سليم {$doc->return_number}",
                         );
                     } else {
+                        $damagedLot = DamagedStockLot::query()
+                            ->where('return_item_id', $line->id)
+                            ->lockForUpdate()
+                            ->first();
+                        if ($damagedLot !== null) {
+                            if (DecimalMath::lt((string) $damagedLot->remaining_qty, (string) $damagedLot->initial_qty)) {
+                                throw ValidationException::withMessages([
+                                    'return' => ['لا يمكن إلغاء مرتجع تالف بعد بيع أو إعدام جزء من دفعته'],
+                                ]);
+                            }
+                            $damagedLot->update(['remaining_qty' => '0.000']);
+                        }
                         $this->stockBuckets->issueDamaged(
                             itemId: (int) $line->item_id,
                             quantity: (string) $line->quantity,
@@ -101,6 +117,14 @@ final class CancelReturnAction
             );
 
             $doc->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'return.cancelled',
+                entityType: 'return',
+                entityId: $doc->id,
+                userId: $userId,
+                after: ['return_number' => $doc->return_number, 'total_amount' => (string) $doc->total_amount],
+            );
 
             return $doc->load(['party:id,name,type', 'items.item:id,code,name,unit']);
         });

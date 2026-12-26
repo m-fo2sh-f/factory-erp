@@ -60,16 +60,17 @@ final class Branch6FinancialFlowTest extends TestCase
         ])->assertStatus(201)->json('data');
 
         // Purchase 50 kg fabric @ 100 = 5000.00
-        $this->withFactory1()->postJson('/api/v1/purchase-invoices', [
+        $purInv = $this->withFactory1()->postJson('/api/v1/purchase-invoices', [
             'party_id' => $supplier['id'],
             'invoice_date' => '2026-12-05',
             'items' => [['item_id' => $fabric['id'], 'gross_quantity' => '50.000', 'unit_price' => '100.00']],
-        ])->assertStatus(201);
+        ])->assertStatus(201)->json('data');
 
-        // Purchase return 10 kg @ 100 = 1000.00 -> net purchases = 4000.00
+        // Purchase return 10 kg @ 100 = 1000.00 linked to purchase invoice -> net purchases = 4000.00
         $purRet = $this->withFactory1()->postJson('/api/v1/returns', [
             'type' => 'purchase_return',
             'party_id' => $supplier['id'],
+            'original_invoice_id' => $purInv['id'],
             'return_date' => '2026-12-06',
             'items' => [['item_id' => $fabric['id'], 'quantity' => '10.000', 'unit_price' => '100.00']],
         ])->assertStatus(201)->json('data');
@@ -84,13 +85,13 @@ final class Branch6FinancialFlowTest extends TestCase
         ])->assertStatus(201);
 
         // Sell 4 dozen @ 1500 = 6000.00 (COGS = 4000.00, paid 2000.00) -> trader balance = 10000 + 6000 - 2000 = 14000.00
-        $this->withFactory1()->postJson('/api/v1/sales-invoices', [
+        $saleInv = $this->withFactory1()->postJson('/api/v1/sales-invoices', [
             'party_id' => $trader['id'],
             'invoice_date' => '2026-12-10',
             'paid_amount' => '2000.00',
             'payment_method' => 'cash',
             'items' => [['item_id' => $pajama['id'], 'quantity' => '4.000', 'unit_price' => '1500.00']],
-        ])->assertStatus(201);
+        ])->assertStatus(201)->json('data');
 
         // Block cancelling payment linked to sales_invoice directly
         $switcher = $this->app->make(FactoryConnectionSwitcherInterface::class);
@@ -142,10 +143,11 @@ final class Branch6FinancialFlowTest extends TestCase
             ->assertOk()->assertJsonPath('data.status', 'cleared');
         $this->assertSame('10550.00', (string) Party::query()->findOrFail($trader['id'])->current_balance);
 
-        // Sales return: 1 good @ 1500 + 1 damaged @ 1500 = 3000.00, refund 500 cash -> net balance impact -2500 => 8050.00
+        // Sales return: 1 good @ 1500 + 1 damaged @ 1500 = 3000.00 linked to original sale, refund 500 cash -> net balance impact -2500 => 8050.00
         $salesRet = $this->withFactory1()->postJson('/api/v1/returns', [
             'type' => 'sales_return',
             'party_id' => $trader['id'],
+            'original_invoice_id' => $saleInv['id'],
             'return_date' => '2026-12-15',
             'refunded_amount' => '500.00',
             'items' => [

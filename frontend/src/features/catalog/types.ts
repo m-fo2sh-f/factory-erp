@@ -22,6 +22,8 @@ export interface CatalogItem {
   min_stock: string
   is_low_stock: boolean
   default_cost_price: string
+  weighted_avg_cost?: string | null
+  latest_lot_cost?: string | null
   default_sale_price: string | null
   is_active: boolean
   packaging_defaults?: ItemPackagingDefault[]
@@ -52,6 +54,8 @@ export interface SaveItemPayload {
   description: string | null
   min_stock: string
   default_cost_price: string
+  weighted_avg_cost?: string | null
+  latest_lot_cost?: string | null
   default_sale_price: string | null
   is_active: boolean
 }

@@ -67,7 +67,7 @@ describe('AppRouter and Auth hydration', () => {
     renderRouter('/')
 
     expect(await screen.findByText('مصنع 1 — مصنع الطنطاوي للملابس')).toBeInTheDocument()
-    expect(screen.getByText('صافي المبيعات (بعد المرتجعات)')).toBeInTheDocument()
+    expect(await screen.findByText('صافي المبيعات (بعد المرتجعات)')).toBeInTheDocument()
 
     // Switch to Factory 2 (no token yet -> navigates to login keeping Factory 1 token intact!)
     const switchButtons = screen.getAllByRole('button', { name: 'التبديل للمصنع الثاني' })

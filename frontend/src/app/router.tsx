@@ -8,7 +8,14 @@ import { InvoicesPage } from '../features/invoices/pages/InvoicesPage'
 import { PartiesPage } from '../features/parties/pages/PartiesPage'
 import { ReturnsPage } from '../features/returns/pages/ReturnsPage'
 import { SettingsPage } from '../features/settings/pages/SettingsPage'
+import { useAuth } from '../features/auth/hooks/useAuth'
 import { FactoryLayout } from './layout/FactoryLayout'
+
+function KeyedFactoryLayout() {
+  const { factoryKey } = useAuth()
+  // Force full remount on factory switch so no modal, form draft, or ID leaks across factories
+  return <FactoryLayout key={factoryKey} />
+}
 
 export function AppRouter() {
   return (
@@ -18,7 +25,7 @@ export function AppRouter() {
       </Route>
 
       <Route element={<ProtectedRoute />}>
-        <Route element={<FactoryLayout />}>
+        <Route element={<KeyedFactoryLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/parties" element={<PartiesPage />} />
           <Route path="/inventory" element={<InventoryPage />} />

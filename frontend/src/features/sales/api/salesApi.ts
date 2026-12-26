@@ -18,12 +18,21 @@ export async function fetchSalesInvoices(
   return res.data
 }
 
-export async function createSalesInvoiceRequest(payload: CreateSalesInvoicePayload) {
-  const res = await apiClient.post<ApiEnvelope<SalesInvoice>>('/sales-invoices', payload)
+export async function createSalesInvoiceRequest(
+  payload: CreateSalesInvoicePayload,
+  idempotencyKey?: string,
+) {
+  const res = await apiClient.post<ApiEnvelope<SalesInvoice>>('/sales-invoices', payload, {
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  })
   return res.data.data
 }
 
-export async function cancelSalesInvoiceRequest(id: number) {
-  const res = await apiClient.post<ApiEnvelope<SalesInvoice>>(`/sales-invoices/${id}/cancel`)
+export async function cancelSalesInvoiceRequest(id: number, idempotencyKey?: string) {
+  const res = await apiClient.post<ApiEnvelope<SalesInvoice>>(
+    `/sales-invoices/${id}/cancel`,
+    undefined,
+    { headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined },
+  )
   return res.data.data
 }

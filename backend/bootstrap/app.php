@@ -2,6 +2,8 @@
 
 use App\Modules\Factory\Middleware\ResolveFactoryDatabase;
 use App\Support\Http\ApiResponse;
+use App\Support\Http\IdempotencyMiddleware;
+use App\Support\Http\RequireRoleMiddleware;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -27,6 +29,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'factory.db' => ResolveFactoryDatabase::class,
+            'idempotent' => IdempotencyMiddleware::class,
+            'role' => RequireRoleMiddleware::class,
         ]);
 
         $middleware->prependToPriorityList(

@@ -9,6 +9,7 @@ use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Contracts\ItemPriceReaderInterface;
 use App\Modules\Catalog\Services\EloquentItemPriceReader;
 use App\Modules\Factory\Console\MigrateFactoriesCommand;
+use App\Modules\Factory\Console\ReconcileFactoriesCommand;
 use App\Modules\Factory\Console\SeedDemoFactoriesCommand;
 use App\Modules\Factory\Console\SeedFactoriesCommand;
 use App\Modules\Factory\Contracts\FactoryConnectionSwitcherInterface;
@@ -25,6 +26,7 @@ use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotQueryInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Inventory\Services\IssueStockLotService;
 use App\Modules\Inventory\Services\ReceiveStockLotService;
 use App\Modules\Inventory\Services\StockBucketService;
@@ -71,6 +73,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(StockLotReceiverInterface::class, ReceiveStockLotService::class);
         $this->app->scoped(StockLotIssuerInterface::class, IssueStockLotService::class);
         $this->app->scoped(StockBucketServiceInterface::class, StockBucketService::class);
+        $this->app->scoped(DamagedLotLedgerService::class);
         $this->app->scoped(PartyLastPriceResolverInterface::class, DefaultPartyLastPriceResolver::class);
         $this->app->singleton(NumberSequenceInterface::class, NumberSequenceService::class);
 
@@ -103,6 +106,7 @@ class AppServiceProvider extends ServiceProvider
                 MigrateFactoriesCommand::class,
                 SeedFactoriesCommand::class,
                 SeedDemoFactoriesCommand::class,
+                ReconcileFactoriesCommand::class,
             ]);
         }
     }

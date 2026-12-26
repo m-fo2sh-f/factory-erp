@@ -16,6 +16,7 @@ export function useFactoryInfoForm(
   const [phones, setPhones] = useState(initialSettings?.phones ?? '')
   const [address, setAddress] = useState(initialSettings?.address ?? '')
   const [footerNotes, setFooterNotes] = useState(initialSettings?.invoice_footer_notes ?? '')
+  const [periodClosedThrough, setPeriodClosedThrough] = useState(initialSettings?.period_closed_through ?? '')
   const [status, setStatus] = useState<FormStatusMessage>(null)
 
   const mutation = useMutation({
@@ -48,6 +49,7 @@ export function useFactoryInfoForm(
       phones: phones.trim() || null,
       address: address.trim() || null,
       invoice_footer_notes: footerNotes.trim() || null,
+      period_closed_through: periodClosedThrough.trim() || null,
     })
   }
 
@@ -62,6 +64,8 @@ export function useFactoryInfoForm(
     setAddress,
     footerNotes,
     setFooterNotes,
+    periodClosedThrough,
+    setPeriodClosedThrough,
     status,
     isSaving: mutation.isPending,
     handleSubmit,

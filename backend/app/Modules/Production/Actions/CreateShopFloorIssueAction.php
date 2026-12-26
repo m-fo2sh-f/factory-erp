@@ -8,6 +8,7 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Production\Models\ShopFloorIssue;
 use App\Modules\Production\Models\ShopFloorIssueItem;
+use App\Support\Accounting\DatePolicyGuard;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -29,6 +30,8 @@ final class CreateShopFloorIssueAction
         return DB::transaction(function () use ($data, $userId): ShopFloorIssue {
             $issueDate = (string) $data['issue_date'];
             $rawItems = array_values((array) $data['items']);
+
+            DatePolicyGuard::assertAllowed($issueDate, 'issue_date');
 
             $itemIds = array_values(array_unique(array_map(
                 static fn (array $line): int => (int) $line['item_id'],

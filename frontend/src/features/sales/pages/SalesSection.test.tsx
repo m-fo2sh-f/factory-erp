@@ -127,6 +127,7 @@ describe('SalesSection', () => {
           paid_amount: '5000',
           items: [{ item_id: 2, stock_bucket: 'normal', quantity: '7.5', price_mode: 'dozen', unit_price: '1710.00' }],
         }),
+        expect.any(String),
       )
       expect(screen.getByText('تم حفظ فاتورة البيع رقم 000001 وخصم البضاعة من المخزن بنجاح')).toBeInTheDocument()
     })

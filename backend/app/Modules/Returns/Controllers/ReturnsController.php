@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Modules\Returns\Controllers;
 
+use App\Modules\Inventory\Models\StockLot;
+use App\Modules\Purchases\Models\PurchaseInvoice;
 use App\Modules\Returns\Actions\CancelReturnAction;
 use App\Modules\Returns\Actions\CreateReturnAction;
 use App\Modules\Returns\Models\ReturnDocument;
+use App\Modules\Returns\Models\ReturnItem;
 use App\Modules\Returns\Requests\StoreReturnRequest;
+use App\Modules\Sales\Models\SalesInvoice;
 use App\Support\Http\ApiResponse;
 use App\Support\Math\DecimalMath;
 use Illuminate\Http\JsonResponse;
@@ -36,24 +40,186 @@ final class ReturnsController
             'type' => $doc->type,
             'party_id' => $doc->party_id,
             'party_name' => $doc->party->name,
+            'original_invoice_id' => $doc->original_invoice_id,
+            'is_legacy' => (bool) $doc->is_legacy,
+            'legacy_reason' => $doc->legacy_reason,
             'return_date' => $doc->return_date->format('Y-m-d'),
             'total_amount' => DecimalMath::money((string) $doc->total_amount),
             'refunded_amount' => DecimalMath::money((string) $doc->refunded_amount),
             'status' => $doc->status,
             'notes' => $doc->notes,
-            'items' => $doc->items->map(static fn ($line): array => [
+            'items' => $doc->items->map(static fn (ReturnItem $line): array => [
                 'id' => $line->id,
                 'item_id' => $line->item_id,
                 'item_name' => $line->item->name,
                 'item_unit' => $line->item->unit,
+                'sales_invoice_item_id' => $line->sales_invoice_item_id,
+                'purchase_invoice_item_id' => $line->purchase_invoice_item_id,
                 'quantity' => DecimalMath::qty((string) $line->quantity),
                 'unit_price' => DecimalMath::money((string) $line->unit_price),
                 'subtotal' => DecimalMath::money((string) $line->subtotal),
+                'unit_cost' => DecimalMath::cost((string) $line->unit_cost),
+                'cogs_amount' => DecimalMath::money((string) $line->cogs_amount),
+                'cost_source' => $line->cost_source,
+                'override_reason' => $line->override_reason,
                 'condition' => $line->condition,
             ])->values()->all(),
         ])->all();
 
         return ApiResponse::paginated($paginator, $data);
+    }
+
+    public function returnableInvoices(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:sales_return,purchase_return'],
+            'party_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $type = (string) $validated['type'];
+        $partyId = (int) $validated['party_id'];
+
+        if ($type === 'sales_return') {
+            $invoices = SalesInvoice::query()
+                ->with('items.item:id,code,name,unit')
+                ->where('party_id', $partyId)
+                ->where('status', 'posted')
+                ->orderByDesc('invoice_date')
+                ->orderByDesc('id')
+                ->limit(100)
+                ->get();
+
+            $lineIds = $invoices->flatMap(static fn (SalesInvoice $inv) => $inv->items->pluck('id'))->all();
+            $returnedMap = [];
+            if ($lineIds !== []) {
+                $rows = ReturnItem::query()
+                    ->join('returns', 'returns.id', '=', 'return_items.return_id')
+                    ->where('returns.status', 'posted')
+                    ->whereIn('return_items.sales_invoice_item_id', $lineIds)
+                    ->groupBy('return_items.sales_invoice_item_id')
+                    ->selectRaw('return_items.sales_invoice_item_id AS line_id, COALESCE(SUM(return_items.quantity), 0) AS qty')
+                    ->get();
+                foreach ($rows as $row) {
+                    $returnedMap[(int) $row->line_id] = DecimalMath::qty((string) $row->qty);
+                }
+            }
+
+            $payload = $invoices->map(function (SalesInvoice $inv) use ($returnedMap): array {
+                $lines = $inv->items->map(function ($line) use ($inv, $returnedMap): array {
+                    $origQty = DecimalMath::qty((string) $line->quantity);
+                    $returnedQty = $returnedMap[(int) $line->id] ?? '0.000';
+                    $returnableQty = DecimalMath::subQty($origQty, $returnedQty);
+                    if (DecimalMath::isNegative($returnableQty)) {
+                        $returnableQty = '0.000';
+                    }
+
+                    return [
+                        'line_id' => $line->id,
+                        'item_id' => $line->item_id,
+                        'item_name' => $line->item->name,
+                        'item_code' => $line->item->code,
+                        'item_unit' => $line->item->unit,
+                        'original_qty' => $origQty,
+                        'returned_qty' => $returnedQty,
+                        'returnable_qty' => $returnableQty,
+                        'net_unit_price' => $this->effectiveNetUnitPrice(
+                            (string) $line->subtotal,
+                            (string) $line->quantity,
+                            (string) $inv->subtotal,
+                            (string) $inv->discount,
+                        ),
+                        'lot_id' => null,
+                        'lot_remaining_qty' => null,
+                    ];
+                })->filter(static fn (array $l): bool => DecimalMath::isPositive($l['returnable_qty']))->values()->all();
+
+                return [
+                    'id' => $inv->id,
+                    'invoice_number' => $inv->invoice_number,
+                    'invoice_date' => $inv->invoice_date->format('Y-m-d'),
+                    'total_amount' => DecimalMath::money((string) $inv->total_amount),
+                    'lines' => $lines,
+                ];
+            })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
+
+            return ApiResponse::success($payload);
+        }
+
+        $invoices = PurchaseInvoice::query()
+            ->with('items.item:id,code,name,unit')
+            ->where('party_id', $partyId)
+            ->where('status', 'posted')
+            ->orderByDesc('invoice_date')
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+
+        $lineIds = $invoices->flatMap(static fn (PurchaseInvoice $inv) => $inv->items->pluck('id'))->all();
+        $returnedMap = [];
+        $lotsByLineId = [];
+        if ($lineIds !== []) {
+            $rows = ReturnItem::query()
+                ->join('returns', 'returns.id', '=', 'return_items.return_id')
+                ->where('returns.status', 'posted')
+                ->whereIn('return_items.purchase_invoice_item_id', $lineIds)
+                ->groupBy('return_items.purchase_invoice_item_id')
+                ->selectRaw('return_items.purchase_invoice_item_id AS line_id, COALESCE(SUM(return_items.quantity), 0) AS qty')
+                ->get();
+            foreach ($rows as $row) {
+                $returnedMap[(int) $row->line_id] = DecimalMath::qty((string) $row->qty);
+            }
+
+            $lots = StockLot::query()
+                ->where('source_type', 'purchase')
+                ->whereIn('source_id', $lineIds)
+                ->get(['id', 'source_id', 'remaining_qty']);
+            foreach ($lots as $lot) {
+                $lotsByLineId[(int) $lot->source_id] = $lot;
+            }
+        }
+
+        $payload = $invoices->map(function (PurchaseInvoice $inv) use ($returnedMap, $lotsByLineId): array {
+            $lines = $inv->items->map(function ($line) use ($inv, $returnedMap, $lotsByLineId): array {
+                $origQty = DecimalMath::qty((string) $line->quantity);
+                $returnedQty = $returnedMap[(int) $line->id] ?? '0.000';
+                $unreturned = DecimalMath::subQty($origQty, $returnedQty);
+                $lot = $lotsByLineId[(int) $line->id] ?? null;
+                $lotRemaining = $lot !== null ? DecimalMath::qty((string) $lot->remaining_qty) : '0.000';
+                $returnableQty = DecimalMath::lt($unreturned, $lotRemaining) ? $unreturned : $lotRemaining;
+                if (DecimalMath::isNegative($returnableQty)) {
+                    $returnableQty = '0.000';
+                }
+
+                return [
+                    'line_id' => $line->id,
+                    'item_id' => $line->item_id,
+                    'item_name' => $line->item->name,
+                    'item_code' => $line->item->code,
+                    'item_unit' => $line->item->unit,
+                    'original_qty' => $origQty,
+                    'returned_qty' => $returnedQty,
+                    'returnable_qty' => $returnableQty,
+                    'net_unit_price' => $this->effectiveNetUnitPrice(
+                        (string) $line->subtotal,
+                        (string) $line->quantity,
+                        (string) $inv->subtotal,
+                        (string) $inv->discount,
+                    ),
+                    'lot_id' => $lot?->id,
+                    'lot_remaining_qty' => $lotRemaining,
+                ];
+            })->filter(static fn (array $l): bool => DecimalMath::isPositive($l['returnable_qty']))->values()->all();
+
+            return [
+                'id' => $inv->id,
+                'invoice_number' => $inv->invoice_number,
+                'invoice_date' => $inv->invoice_date->format('Y-m-d'),
+                'total_amount' => DecimalMath::money((string) $inv->total_amount),
+                'lines' => $lines,
+            ];
+        })->filter(static fn (array $i): bool => $i['lines'] !== [])->values()->all();
+
+        return ApiResponse::success($payload);
     }
 
     public function store(StoreReturnRequest $request, CreateReturnAction $action): JsonResponse
@@ -65,6 +231,8 @@ final class ReturnsController
             'return_number' => $doc->return_number,
             'type' => $doc->type,
             'party_name' => $doc->party->name,
+            'original_invoice_id' => $doc->original_invoice_id,
+            'is_legacy' => (bool) $doc->is_legacy,
             'total_amount' => DecimalMath::money((string) $doc->total_amount),
             'refunded_amount' => DecimalMath::money((string) $doc->refunded_amount),
             'status' => $doc->status,
@@ -80,5 +248,24 @@ final class ReturnsController
             'return_number' => $cancelled->return_number,
             'status' => $cancelled->status,
         ], 'تم إلغاء المرتجع وعكس أثره على المخزن والحساب');
+    }
+
+    private function effectiveNetUnitPrice(
+        string $lineSubtotal,
+        string $lineQty,
+        string $invoiceSubtotal,
+        string $invoiceDiscount,
+    ): string {
+        $netLine = DecimalMath::money($lineSubtotal);
+        if (DecimalMath::isPositive($invoiceDiscount) && DecimalMath::isPositive($invoiceSubtotal)) {
+            $share = DecimalMath::div(
+                DecimalMath::mul($lineSubtotal, $invoiceDiscount, 8),
+                $invoiceSubtotal,
+                DecimalMath::MONEY_SCALE,
+            );
+            $netLine = DecimalMath::subMoney($lineSubtotal, $share);
+        }
+
+        return DecimalMath::divMoney($netLine, $lineQty);
     }
 }

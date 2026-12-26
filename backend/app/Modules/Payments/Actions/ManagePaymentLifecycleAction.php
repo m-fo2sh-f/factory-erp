@@ -7,6 +7,8 @@ namespace App\Modules\Payments\Actions;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Models\Payment;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +32,7 @@ final class ManagePaymentLifecycleAction
             }
 
             $today = now()->toDateString();
+            DatePolicyGuard::assertPeriodOpenForCancel($today, 'payment');
             $amount = DecimalMath::money((string) $payment->amount);
 
             $payment->update([
@@ -90,13 +93,17 @@ final class ManagePaymentLifecycleAction
             }
 
             $wasCleared = $payment->status === 'cleared';
+            $today = now()->toDateString();
+            if ($wasCleared) {
+                DatePolicyGuard::assertPeriodOpenForCancel($today, 'payment');
+            }
             $payment->update(['status' => 'cancelled']);
 
             if ($wasCleared) {
                 $this->ledger->appendEntry(
                     partyId: (int) $payment->party_id,
                     entryType: 'reversal',
-                    transactionDate: now()->toDateString(),
+                    transactionDate: $today,
                     addition: DecimalMath::money((string) $payment->amount),
                     deduction: '0.00',
                     description: "إلغاء سند {$payment->payment_number}",
@@ -105,6 +112,14 @@ final class ManagePaymentLifecycleAction
                     createdBy: $userId,
                 );
             }
+
+            AuditLogger::log(
+                action: 'payment.cancelled',
+                entityType: 'payment',
+                entityId: $payment->id,
+                userId: $userId,
+                reason: "إلغاء سند {$payment->payment_number}",
+            );
 
             return $payment->load('party:id,name,type');
         });

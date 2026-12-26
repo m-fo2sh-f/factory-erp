@@ -9,6 +9,8 @@ use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Production\Models\ProductionBatch;
 use App\Modules\Production\Models\ProductionMaterial;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -33,7 +35,10 @@ final class CreateProductionBatchAction
             $producedQty = DecimalMath::qty((string) $data['produced_quantity']);
             $wasteKg = DecimalMath::qty((string) ($data['waste_kg'] ?? '0.000'));
             $batchDate = (string) $data['batch_date'];
+            $skipPackagingReason = StringNormalizer::nullableTrim($data['skip_packaging_reason'] ?? null);
             $rawMaterials = array_values((array) $data['materials']);
+
+            DatePolicyGuard::assertAllowed($batchDate, 'batch_date');
 
             if (! DecimalMath::isPositive($producedQty)) {
                 throw ValidationException::withMessages([
@@ -73,6 +78,8 @@ final class CreateProductionBatchAction
                 ]);
             }
 
+            $totalFabricUsed = '0.000';
+            $materialIdsPresent = [];
             foreach ($rawMaterials as $idx => $mat) {
                 /** @var Item|null $matItem */
                 $matItem = $lockedItems->get((int) $mat['item_id']);
@@ -91,6 +98,41 @@ final class CreateProductionBatchAction
                         "materials.{$idx}.quantity_used" => ['الكمية المسحوبة يجب أن تكون أكبر من صفر'],
                     ]);
                 }
+                if ($matItem->type === 'fabric') {
+                    $totalFabricUsed = DecimalMath::addQty($totalFabricUsed, (string) $mat['quantity_used']);
+                }
+                $materialIdsPresent[(int) $mat['item_id']] = true;
+            }
+
+            // waste_kg is strictly informational share of pulled fabric (NOT an extra deduction)
+            if (DecimalMath::isPositive($wasteKg)) {
+                if (! DecimalMath::isPositive($totalFabricUsed)) {
+                    throw ValidationException::withMessages([
+                        'waste_kg' => ['لا يمكن تسجيل هالك قصاقيص بدون سحب خام قماش في نفس الشيفت'],
+                    ]);
+                }
+                if (DecimalMath::gte($wasteKg, $totalFabricUsed)) {
+                    throw ValidationException::withMessages([
+                        'waste_kg' => ["كمية الهالك ({$wasteKg} كجم) يجب أن تكون أقل من إجمالي القماش المسحوب ({$totalFabricUsed} كجم) — الهالك جزء من القماش المسحوب لا كمية إضافية"],
+                    ]);
+                }
+            }
+
+            // Enforce packaging defaults configured on the finished item unless explicitly justified
+            $packagingDefaults = $finishedItem->packagingDefaults()->with('supplyItem:id,name,is_active')->get();
+            $missingPackaging = [];
+            foreach ($packagingDefaults as $pkg) {
+                if ($pkg->supplyItem !== null && $pkg->supplyItem->is_active && DecimalMath::isPositive((string) $pkg->qty_per_piece)) {
+                    if (! isset($materialIdsPresent[(int) $pkg->supply_item_id])) {
+                        $missingPackaging[] = $pkg->supplyItem->name;
+                    }
+                }
+            }
+            if ($missingPackaging !== [] && ($skipPackagingReason === null || mb_strlen($skipPackagingReason) < 5)) {
+                $names = implode('، ', $missingPackaging);
+                throw ValidationException::withMessages([
+                    'materials' => ["وصفة التغليف للموديل تشترط سحب ({$names}) — أضفها أو اكتب سبب التخطي (skip_packaging_reason)"],
+                ]);
             }
 
             $batchCode = $this->sequences->next('production_batch', 'PRD', 6);
@@ -153,6 +195,17 @@ final class CreateProductionBatchAction
                 'total_material_cost' => $totalMaterialCost,
                 'unit_cost' => $unitCost,
             ]);
+
+            if ($missingPackaging !== [] && $skipPackagingReason !== null) {
+                AuditLogger::log(
+                    action: 'production.packaging_skipped',
+                    entityType: 'production_batch',
+                    entityId: $batch->id,
+                    userId: $userId,
+                    reason: $skipPackagingReason,
+                    after: ['missing_packaging' => $missingPackaging],
+                );
+            }
 
             $this->stockReceiver->receiveLot(
                 itemId: $finishedItem->id,

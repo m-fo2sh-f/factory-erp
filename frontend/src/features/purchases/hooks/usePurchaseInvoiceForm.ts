@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { FormStatusMessage } from '../../../shared/types/forms'
 import { compareDecimal, subDecimal, sumDecimal } from '../../../shared/utils/decimalCalc'
 import { isNonNegativeMoney } from '../../../shared/utils/validation'
@@ -25,6 +25,7 @@ export function usePurchaseInvoiceForm(
   const queryClient = useQueryClient()
   const { factoryKey } = useAuth()
   const lastPriceSeq = useRef(0)
+  const submitKeyRef = useRef<string | null>(null)
 
   const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
   const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
@@ -137,36 +138,44 @@ export function usePurchaseInvoiceForm(
   }
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createPurchaseInvoiceRequest({
-        party_id: Number(partyId),
-        supplier_invoice_ref: supplierInvoiceRef.trim() || null,
-        invoice_date: invoiceDate,
-        discount: discount.trim() || '0.00',
-        paid_amount: paidAmount.trim() || '0.00',
-        payment_method: paymentMethod,
-        ...(hasCheque && chequeAmount.trim()
-          ? {
-              cheque_amount: chequeAmount.trim(),
-              cheque_number: chequeNumber.trim() || null,
-              cheque_due_date: chequeDueDate || null,
-            }
-          : {}),
-        notes: notes.trim() || null,
-        items: lines.map((line) => ({
-          item_id: Number(line.item_id),
-          rolls_count: line.rolls_count.trim() ? Number(line.rolls_count.trim()) : null,
-          gross_quantity: line.gross_quantity.trim(),
-          tare_weight: line.tare_weight.trim() || '0.000',
-          unit_price: line.unit_price.trim(),
-          subtotal: line.custom_subtotal.trim() || null,
-        })),
-      }),
+    mutationFn: () => {
+      const idemKey = submitKeyRef.current ?? createIdempotencyKey()
+      submitKeyRef.current = idemKey
+      return createPurchaseInvoiceRequest(
+        {
+          party_id: Number(partyId),
+          supplier_invoice_ref: supplierInvoiceRef.trim() || null,
+          invoice_date: invoiceDate,
+          discount: discount.trim() || '0.00',
+          paid_amount: paidAmount.trim() || '0.00',
+          payment_method: paymentMethod,
+          ...(hasCheque && chequeAmount.trim()
+            ? {
+                cheque_amount: chequeAmount.trim(),
+                cheque_number: chequeNumber.trim() || null,
+                cheque_due_date: chequeDueDate || null,
+              }
+            : {}),
+          notes: notes.trim() || null,
+          items: lines.map((line) => ({
+            item_id: Number(line.item_id),
+            rolls_count: line.rolls_count.trim() ? Number(line.rolls_count.trim()) : null,
+            gross_quantity: line.gross_quantity.trim(),
+            tare_weight: line.tare_weight.trim() || '0.000',
+            unit_price: line.unit_price.trim(),
+            subtotal: line.custom_subtotal.trim() || null,
+          })),
+        },
+        idemKey,
+      )
+    },
     onSuccess: async (saved) => {
+      submitKeyRef.current = null
       await invalidatePurchaseCaches(queryClient, factoryKey)
       onSaved(saved)
     },
     onError: (error) => {
+      submitKeyRef.current = null
       setStatus({ type: 'error', text: extractApiErrorMessage(error, 'تعذر حفظ فاتورة الشراء') })
     },
   })

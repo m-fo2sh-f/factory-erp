@@ -251,6 +251,7 @@ describe('PurchasesSection', () => {
           paid_amount: '10000.00',
           payment_method: 'instapay',
         }),
+        expect.any(String),
       )
       expect(
         screen.getByText('تم حفظ فاتورة الشراء PINV-000001 وإضافة البضاعة للمخزن بنجاح'),

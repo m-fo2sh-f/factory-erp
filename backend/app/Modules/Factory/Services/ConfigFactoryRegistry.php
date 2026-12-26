@@ -58,12 +58,15 @@ final class ConfigFactoryRegistry implements FactoryRegistryInterface
                 continue;
             }
 
-            $signature = implode('|', [
-                (string) ($dbConfig['driver'] ?? ''),
-                (string) ($dbConfig['host'] ?? ''),
-                (string) ($dbConfig['port'] ?? ''),
-                (string) ($dbConfig['database'] ?? ''),
-            ]);
+            $url = trim((string) ($dbConfig['url'] ?? ''));
+            $signature = $url !== ''
+                ? 'url|'.strtolower($url)
+                : implode('|', [
+                    (string) ($dbConfig['driver'] ?? ''),
+                    (string) ($dbConfig['host'] ?? ''),
+                    (string) ($dbConfig['port'] ?? ''),
+                    (string) ($dbConfig['database'] ?? ''),
+                ]);
 
             if (isset($seen[$signature])) {
                 throw new RuntimeException(

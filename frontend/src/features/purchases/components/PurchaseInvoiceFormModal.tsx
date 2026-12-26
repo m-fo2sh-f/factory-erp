@@ -33,12 +33,21 @@ export function PurchaseInvoiceFormModal({
 }: PurchaseInvoiceFormModalProps) {
   const vm = usePurchaseInvoiceForm(copyFrom, onSaved)
   const hasPaid = vm.paidAmount.trim() !== '' && compareDecimal(vm.paidAmount, '0', 2) > 0
+  const hasUnsavedChanges = Boolean(
+    vm.partyId ||
+      vm.supplierInvoiceRef.trim() ||
+      vm.discount.trim() ||
+      vm.paidAmount.trim() ||
+      vm.notes.trim() ||
+      vm.lines.some((l) => l.item_id || l.gross_quantity.trim()),
+  )
 
   return (
     <ModalDialog
       title={copyFrom ? 'فاتورة شراء جديدة (منسوخة من فاتورة سابقة)' : 'تسجيل فاتورة شراء من مورد'}
       description="أدخل القماش أو المستلزمات والكمية؛ تدخل المخزن فوراً ويُرحّل الحساب للمورد."
       maxWidthClass="max-w-3xl"
+      hasUnsavedChanges={hasUnsavedChanges}
       onClose={onClose}
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">

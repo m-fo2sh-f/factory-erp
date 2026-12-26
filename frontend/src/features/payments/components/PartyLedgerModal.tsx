@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, Printer, X } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
+import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { TextInputField } from '../../../shared/components/FormField'
@@ -104,16 +104,20 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
 
   const createPay = useMutation({
     mutationFn: () =>
-      apiClient.post('/payments', {
-        party_id: party.id,
-        kind: method === 'discount' ? 'discount' : 'payment',
-        method,
-        amount: amount.trim(),
-        payment_date: paymentDate,
-        due_date: method === 'cheque' ? dueDate : null,
-        cheque_number: method === 'cheque' ? chequeNumber.trim() || null : null,
-        notes: notes.trim() || null,
-      }),
+      apiClient.post(
+        '/payments',
+        {
+          party_id: party.id,
+          kind: method === 'discount' ? 'discount' : 'payment',
+          method,
+          amount: amount.trim(),
+          payment_date: paymentDate,
+          due_date: method === 'cheque' ? dueDate : null,
+          cheque_number: method === 'cheque' ? chequeNumber.trim() || null : null,
+          notes: notes.trim() || null,
+        },
+        { headers: { 'Idempotency-Key': createIdempotencyKey() } },
+      ),
     onSuccess: async () => {
       await refresh()
       setAmount('')

@@ -97,23 +97,32 @@ export function ItemTable({
                   ) : null}
                 </div>
                 <div className="text-left">
-                  <span className="text-slate-500">
-                    {item.type === 'finished'
-                      ? item.default_sale_price
-                        ? 'سعر البيع:'
-                        : 'تكلفة تقديرية:'
-                      : 'سعر الشراء:'}
-                  </span>
-                  <p className="text-sm font-bold text-slate-900">
-                    <span className="num-ltr">
-                      {formatMoney(
-                        item.type === 'finished' && item.default_sale_price
-                          ? item.default_sale_price
-                          : item.default_cost_price,
-                      )}
-                    </span>{' '}
-                    جنيه / {unitWord}
-                  </p>
+                  {(() => {
+                    const realCost =
+                      item.weighted_avg_cost ?? item.latest_lot_cost ?? item.default_cost_price
+                    const showSale = item.type === 'finished' && item.default_sale_price
+                    return (
+                      <>
+                        <span className="text-slate-500">
+                          {showSale
+                            ? 'سعر البيع:'
+                            : item.weighted_avg_cost
+                              ? 'متوسط التكلفة:'
+                              : item.latest_lot_cost
+                                ? 'آخر تكلفة:'
+                                : item.type === 'finished'
+                                  ? 'تكلفة تقديرية:'
+                                  : 'سعر الشراء:'}
+                        </span>
+                        <p className="text-sm font-bold text-slate-900">
+                          <span className="num-ltr">
+                            {formatMoney(showSale ? (item.default_sale_price ?? realCost) : realCost)}
+                          </span>{' '}
+                          جنيه / {unitWord}
+                        </p>
+                      </>
+                    )
+                  })()}
                 </div>
               </div>
 
@@ -226,13 +235,27 @@ export function ItemTable({
                     </td>
 
                     <td className="px-4 py-3 text-xs text-slate-700">
-                      <p>
-                        {item.type === 'finished' ? 'تكلفة:' : 'شراء:'}{' '}
-                        <span className="num-ltr font-semibold">
-                          {formatMoney(item.default_cost_price)}
-                        </span>{' '}
-                        جنيه / {unitWord}
-                      </p>
+                      {(() => {
+                        const hasDefaultCost = !isZeroDecimalString(item.default_cost_price)
+                        const realCost =
+                          item.weighted_avg_cost ?? item.latest_lot_cost ?? (hasDefaultCost ? item.default_cost_price : null)
+                        const costLabel = item.weighted_avg_cost
+                          ? 'متوسط التكلفة:'
+                          : item.latest_lot_cost
+                            ? 'آخر تكلفة:'
+                            : item.type === 'finished'
+                              ? 'تكلفة:'
+                              : 'شراء:'
+                        return (
+                          <p>
+                            {costLabel}{' '}
+                            <span className="num-ltr font-semibold">
+                              {realCost ? formatMoney(realCost) : formatMoney(item.default_cost_price)}
+                            </span>{' '}
+                            جنيه / {unitWord}
+                          </p>
+                        )
+                      })()}
                       {item.type === 'finished' && item.default_sale_price ? (
                         <p className="text-slate-600">
                           بيع:{' '}

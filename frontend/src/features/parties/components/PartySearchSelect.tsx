@@ -26,8 +26,9 @@ export function PartySearchSelect({
   const containerRef = useRef<HTMLDivElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [queryText, setQueryText] = useState('')
+  const [activeIndex, setActiveIndex] = useState(-1)
   const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null)
-  const debouncedSearch = useDebouncedValue(queryText.trim(), 300)
+  const debouncedSearch = useDebouncedValue(queryText.trim(), 250)
 
   const query = usePartiesQuery({
     type: partyType,
@@ -53,6 +54,7 @@ export function PartySearchSelect({
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false)
         setQueryText('')
+        setActiveIndex(-1)
       }
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -65,6 +67,7 @@ export function PartySearchSelect({
   const handleChoose = (party: PartyItem) => {
     setChosen({ id: String(party.id), name: party.name })
     setQueryText('')
+    setActiveIndex(-1)
     setIsOpen(false)
     onSelect(String(party.id), party)
   }
@@ -72,9 +75,15 @@ export function PartySearchSelect({
   const handleClear = () => {
     setChosen(null)
     setQueryText('')
+    setActiveIndex(-1)
     onSelect('', null)
     setIsOpen(true)
   }
+
+  const safeActiveIndex =
+    isOpen && suggestions.length > 0 && activeIndex >= 0 && activeIndex < suggestions.length
+      ? activeIndex
+      : -1
 
   return (
     <div ref={containerRef} className="relative flex flex-col gap-1.5">
@@ -90,26 +99,49 @@ export function PartySearchSelect({
           aria-expanded={isOpen}
           aria-autocomplete="list"
           aria-controls={`${id}_listbox`}
+          aria-activedescendant={safeActiveIndex >= 0 ? `${id}_opt_${safeActiveIndex}` : undefined}
           autoComplete="off"
           value={displayValue}
           placeholder={placeholder ?? defaultPlaceholder}
           onFocus={() => {
             setQueryText(resolvedSelectedName)
             setIsOpen(true)
+            setActiveIndex(suggestions.length > 0 ? 0 : -1)
           }}
           onChange={(e) => {
             const next = e.target.value
             setQueryText(next)
             setIsOpen(true)
+            setActiveIndex(0)
             if (selectedId && next !== resolvedSelectedName) {
               setChosen(null)
               onSelect('', null)
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              if (!isOpen) {
+                setIsOpen(true)
+                setActiveIndex(0)
+              } else if (suggestions.length > 0) {
+                setActiveIndex((prev) => (prev + 1) % suggestions.length)
+              }
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (suggestions.length > 0) {
+                setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1))
+              }
+            } else if (e.key === 'Enter' && isOpen && suggestions.length > 0) {
+              const target = suggestions[safeActiveIndex >= 0 ? safeActiveIndex : 0]
+              if (target) {
+                e.preventDefault()
+                handleChoose(target)
+              }
+            } else if (e.key === 'Escape') {
               setIsOpen(false)
               setQueryText('')
+              setActiveIndex(-1)
             }
           }}
           className={`min-h-11 w-full rounded-lg border bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A5F] focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/15 ${
@@ -144,18 +176,24 @@ export function PartySearchSelect({
               {partyType === 'trader' ? 'لا يوجد تاجر مطابق للبحث' : 'لا يوجد مورد مطابق للبحث'}
             </li>
           ) : (
-            suggestions.map((party) => {
+            suggestions.map((party, idx) => {
               const isSelected = String(party.id) === selectedId
+              const isHighlighted = idx === safeActiveIndex
               return (
-                <li key={party.id} role="option" aria-selected={isSelected}>
+                <li id={`${id}_opt_${idx}`} key={party.id} role="option" aria-selected={isSelected || isHighlighted}>
                   <button
                     type="button"
+                    onMouseEnter={() => setActiveIndex(idx)}
                     onMouseDown={(e) => {
                       e.preventDefault()
                       handleChoose(party)
                     }}
                     className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-right text-sm transition-colors hover:bg-slate-50 ${
-                      isSelected ? 'bg-sky-50 font-semibold text-[#1E3A5F]' : 'text-slate-800'
+                      isHighlighted
+                        ? 'bg-sky-100 font-semibold text-[#1E3A5F]'
+                        : isSelected
+                          ? 'bg-sky-50 font-semibold text-[#1E3A5F]'
+                          : 'text-slate-800'
                     }`}
                   >
                     <span className="truncate">{party.name}</span>

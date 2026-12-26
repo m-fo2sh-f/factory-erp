@@ -37,6 +37,7 @@ final class StoreSalesInvoiceRequest extends FormRequest
             'items.*.total_pieces' => ['nullable', 'integer', 'min:1', 'max:1000000'],
             'items.*.price_mode' => ['nullable', 'string', Rule::in(['piece', 'dozen'])],
             'items.*.unit_price' => ['required', 'string', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
+            'items.*.override_reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 

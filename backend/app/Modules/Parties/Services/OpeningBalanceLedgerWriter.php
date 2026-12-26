@@ -8,6 +8,7 @@ use App\Modules\Parties\Contracts\OpeningBalanceManagerInterface;
 use App\Modules\Parties\Contracts\PartyLedgerInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Parties\Models\PartyLedgerEntry;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use Illuminate\Validation\ValidationException;
 
@@ -74,6 +75,8 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
             ]);
         }
 
+        $oldOpening = DecimalMath::money((string) $lockedParty->opening_balance);
+
         PartyLedgerEntry::query()
             ->where('party_id', $lockedParty->id)
             ->where('entry_type', 'opening_balance')
@@ -86,5 +89,14 @@ final class OpeningBalanceLedgerWriter implements OpeningBalanceManagerInterface
         ]);
 
         $this->recordInitial($lockedParty->id, $normalized, $userId);
+
+        AuditLogger::log(
+            action: 'party.opening_balance_replaced',
+            entityType: 'party',
+            entityId: $lockedParty->id,
+            userId: $userId,
+            before: ['opening_balance' => $oldOpening],
+            after: ['opening_balance' => $normalized],
+        );
     }
 }

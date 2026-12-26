@@ -1,3 +1,5 @@
+import { normalizeDigitsToAscii } from '../utils/validation'
+
 interface BaseFieldProps {
   id: string
   label: string
@@ -34,6 +36,10 @@ export function TextInputField({
   autoCorrect,
   className = '',
 }: TextInputFieldProps) {
+  const isNumericField = inputMode === 'decimal' || inputMode === 'numeric'
+  const resolvedAutoComplete =
+    autoComplete ?? (isNumericField || inputMode === 'tel' || type === 'tel' ? 'off' : undefined)
+
   return (
     <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
       <label
@@ -49,11 +55,14 @@ export function TextInputField({
         dir={dir}
         aria-label={ariaLabel}
         inputMode={inputMode}
-        autoComplete={autoComplete}
+        autoComplete={resolvedAutoComplete}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          const raw = e.target.value
+          onChange(isNumericField ? normalizeDigitsToAscii(raw) : raw)
+        }}
         placeholder={placeholder}
         className={`min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-right text-sm text-slate-900 outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15 ${className}`}
       />

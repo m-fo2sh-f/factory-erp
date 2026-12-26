@@ -15,11 +15,15 @@ class ReturnItem extends Model
     protected $fillable = [
         'return_id',
         'item_id',
+        'sales_invoice_item_id',
+        'purchase_invoice_item_id',
         'quantity',
         'unit_price',
         'subtotal',
         'unit_cost',
         'cogs_amount',
+        'cost_source',
+        'override_reason',
         'condition',
         'stock_lot_id',
     ];

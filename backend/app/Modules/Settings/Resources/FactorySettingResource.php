@@ -25,6 +25,8 @@ final class FactorySettingResource extends JsonResource
             'phones' => $this->phones,
             'address' => $this->address,
             'invoice_footer_notes' => $this->invoice_footer_notes,
+            'period_closed_through' => $this->period_closed_through?->format('Y-m-d'),
+            'app_version' => trim((string) @file_get_contents(base_path('../VERSION'))) ?: '1.1.0',
         ];
     }
 }

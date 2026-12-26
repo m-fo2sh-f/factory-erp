@@ -8,8 +8,11 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockBucketServiceInterface;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
+use App\Modules\Inventory\Services\DamagedLotLedgerService;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Production\Models\StockAdjustment;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
 use App\Support\Text\StringNormalizer;
@@ -23,6 +26,7 @@ final class CreateStockAdjustmentAction
         private readonly StockLotReceiverInterface $stockReceiver,
         private readonly StockLotIssuerInterface $stockIssuer,
         private readonly StockBucketServiceInterface $stockBuckets,
+        private readonly DamagedLotLedgerService $damagedLots,
     ) {}
 
     /**
@@ -37,6 +41,8 @@ final class CreateStockAdjustmentAction
             $date = (string) $data['adjustment_date'];
             $partyId = isset($data['party_id']) ? (int) $data['party_id'] : null;
             $notes = StringNormalizer::nullableTrim($data['notes'] ?? null);
+
+            DatePolicyGuard::assertAllowed($date, 'adjustment_date');
 
             if ($partyId !== null) {
                 $supplier = Party::query()->where('id', $partyId)->lockForUpdate()->first();
@@ -166,7 +172,14 @@ final class CreateStockAdjustmentAction
             }
 
             if ($type === 'repair_to_normal') {
-                $totalCost = DecimalMath::mul($inputQty, $unitCost, DecimalMath::MONEY_SCALE);
+                // Consume damaged lots FIFO to preserve exact cost; Analytics credits repair_to_normal to avoid double counting.
+                $damagedOut = $this->damagedLots->consumeFifo($item->id, $inputQty);
+                $effectiveCost = $damagedOut['consumed'] !== []
+                    ? $damagedOut['weighted_unit_cost']
+                    : $unitCost;
+                $totalCost = $damagedOut['consumed'] !== []
+                    ? $damagedOut['total_cost']
+                    : DecimalMath::mul($inputQty, $unitCost, DecimalMath::MONEY_SCALE);
                 $damagedAfter = DecimalMath::subQty($damagedBefore, $inputQty);
 
                 $adj = StockAdjustment::query()->create([
@@ -177,7 +190,7 @@ final class CreateStockAdjustmentAction
                     'system_qty_before' => $damagedBefore,
                     'actual_qty_after' => $damagedAfter,
                     'diff_qty' => '-'.$inputQty,
-                    'unit_cost' => $unitCost,
+                    'unit_cost' => $effectiveCost,
                     'total_cost' => $totalCost,
                     'party_id' => null,
                     'adjustment_date' => $date,
@@ -189,7 +202,7 @@ final class CreateStockAdjustmentAction
                 $this->stockBuckets->issueDamaged(
                     itemId: $item->id,
                     quantity: $inputQty,
-                    unitCost: $unitCost,
+                    unitCost: $effectiveCost,
                     referenceType: 'stock_adjustment',
                     referenceId: $adj->id,
                     createdBy: $userId,
@@ -202,7 +215,7 @@ final class CreateStockAdjustmentAction
                     sourceType: 'adjustment',
                     sourceId: $adj->id,
                     quantity: $inputQty,
-                    unitCost: $unitCost,
+                    unitCost: $effectiveCost,
                     receivedDate: $date,
                     referenceType: 'stock_adjustment',
                     referenceId: $adj->id,
@@ -210,11 +223,22 @@ final class CreateStockAdjustmentAction
                     notes: $notes ?? "دخول بعد إصلاح التوالف {$adjNumber}",
                 );
 
+                AuditLogger::log(
+                    action: 'stock_adjustment.repair',
+                    entityType: 'stock_adjustment',
+                    entityId: $adj->id,
+                    userId: $userId,
+                    reason: $notes,
+                    after: ['quantity' => $inputQty, 'unit_cost' => $effectiveCost, 'total_cost' => $totalCost],
+                );
+
                 return $adj->load(['item:id,code,name,unit,type', 'supplier:id,name']);
             }
 
-            // damaged_writeoff
-            $totalCost = DecimalMath::mul($inputQty, $unitCost, DecimalMath::MONEY_SCALE);
+            // damaged_writeoff: cost was already expensed when damaged return arrived (no COGS reversal on damaged return).
+            // Record total_cost = 0.00 so Analytics never double-counts the loss!
+            $damagedOut = $this->damagedLots->consumeFifo($item->id, $inputQty);
+            $refCost = $damagedOut['consumed'] !== [] ? $damagedOut['weighted_unit_cost'] : $unitCost;
             $damagedAfter = DecimalMath::subQty($damagedBefore, $inputQty);
 
             $adj = StockAdjustment::query()->create([
@@ -225,23 +249,32 @@ final class CreateStockAdjustmentAction
                 'system_qty_before' => $damagedBefore,
                 'actual_qty_after' => $damagedAfter,
                 'diff_qty' => '-'.$inputQty,
-                'unit_cost' => $unitCost,
-                'total_cost' => $totalCost,
+                'unit_cost' => $refCost,
+                'total_cost' => '0.00',
                 'party_id' => null,
                 'adjustment_date' => $date,
                 'status' => 'posted',
-                'notes' => $notes ?? 'إعدام توالف غير قابلة للإصلاح',
+                'notes' => $notes ?? 'إعدام توالف غير قابلة للإصلاح (التكلفة محمّلة مسبقاً عند المرتجع)',
                 'created_by' => $userId,
             ]);
 
             $this->stockBuckets->issueDamaged(
                 itemId: $item->id,
                 quantity: $inputQty,
-                unitCost: $unitCost,
+                unitCost: $refCost,
                 referenceType: 'stock_adjustment',
                 referenceId: $adj->id,
                 createdBy: $userId,
-                notes: $notes ?? "إعدام توالف {$adjNumber}",
+                notes: $notes ?? "إعدام توالف {$adjNumber} (تكلفة مرجعية: {$damagedOut['total_cost']})",
+            );
+
+            AuditLogger::log(
+                action: 'stock_adjustment.damaged_writeoff',
+                entityType: 'stock_adjustment',
+                entityId: $adj->id,
+                userId: $userId,
+                reason: $notes,
+                after: ['quantity' => $inputQty, 'reference_cost' => $damagedOut['total_cost']],
             );
 
             return $adj->load(['item:id,code,name,unit,type', 'supplier:id,name']);

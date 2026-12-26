@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Modules\Expenses\Controllers;
 
 use App\Modules\Expenses\Models\Expense;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use App\Support\Http\ApiResponse;
 use App\Support\Math\DecimalMath;
 use App\Support\Sequences\NumberSequenceInterface;
@@ -93,6 +95,7 @@ final class ExpensesController
         if (! DecimalMath::isPositive($amount)) {
             throw ValidationException::withMessages(['amount' => ['مبلغ المصروف يجب أن يكون أكبر من صفر']]);
         }
+        DatePolicyGuard::assertAllowed((string) $validated['expense_date'], 'expense_date');
 
         $expense = DB::transaction(static fn (): Expense => Expense::query()->create([
             'expense_number' => $sequences->next('expense', 'EXP', 6),
@@ -113,15 +116,25 @@ final class ExpensesController
         ], 'تم تسجيل المصروف بنجاح');
     }
 
-    public function cancel(Expense $expense): JsonResponse
+    public function cancel(Request $request, Expense $expense): JsonResponse
     {
-        $updated = DB::transaction(static function () use ($expense): Expense {
+        $userId = (int) $request->user()?->id;
+        $updated = DB::transaction(static function () use ($expense, $userId): Expense {
             $locked = Expense::query()->whereKey($expense->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === 'cancelled') {
                 throw ValidationException::withMessages(['expense' => ['تم إلغاء هذا المصروف مسبقاً']]);
             }
+            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'expense');
 
             $locked->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'expense.cancelled',
+                entityType: 'expense',
+                entityId: $locked->id,
+                userId: $userId,
+                reason: "إلغاء مصروف {$locked->expense_number}",
+            );
 
             return $locked;
         });

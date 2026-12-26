@@ -84,14 +84,16 @@ final class AnalyticsSummaryController
             ->selectRaw('COALESCE(SUM(shop_floor_issue_items.total_cost), 0) AS total_cost')
             ->first();
 
-        // Net inventory shrinkage/loss from count corrections & damaged write-offs
+        // Net inventory shrinkage/loss from count corrections & damaged write-offs.
+        // Repairing damaged returns back into healthy stock recovers previously expensed cost (zero double counting).
         $adjustmentsAgg = StockAdjustment::query()
             ->where('status', 'posted')
-            ->whereIn('adjustment_type', ['count_correction', 'damaged_writeoff'])
+            ->whereIn('adjustment_type', ['count_correction', 'damaged_writeoff', 'repair_to_normal'])
             ->whereBetween('adjustment_date', [$from, $to])
             ->selectRaw("
                 COALESCE(SUM(CASE
                     WHEN adjustment_type = 'damaged_writeoff' THEN total_cost
+                    WHEN adjustment_type = 'repair_to_normal' THEN -total_cost
                     WHEN adjustment_type = 'count_correction' AND diff_qty < 0 THEN total_cost
                     WHEN adjustment_type = 'count_correction' AND diff_qty > 0 THEN -total_cost
                     ELSE 0

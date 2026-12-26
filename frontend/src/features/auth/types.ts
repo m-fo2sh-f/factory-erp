@@ -5,6 +5,7 @@ export interface UserInfo {
   id: number
   name: string
   username: string
+  role?: string
   is_active: boolean
 }
 

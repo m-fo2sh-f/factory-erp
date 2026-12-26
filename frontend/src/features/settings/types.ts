@@ -5,6 +5,8 @@ export interface FactorySettings {
   phones: string | null
   address: string | null
   invoice_footer_notes: string | null
+  period_closed_through?: string | null
+  app_version?: string
 }
 
 export interface UpdateFactorySettingsPayload {
@@ -13,4 +15,5 @@ export interface UpdateFactorySettingsPayload {
   phones: string | null
   address: string | null
   invoice_footer_notes: string | null
+  period_closed_through?: string | null
 }

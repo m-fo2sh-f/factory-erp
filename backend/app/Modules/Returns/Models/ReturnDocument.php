@@ -22,6 +22,8 @@ class ReturnDocument extends Model
         'total_amount',
         'refunded_amount',
         'status',
+        'is_legacy',
+        'legacy_reason',
         'notes',
         'created_by',
     ];
@@ -32,6 +34,7 @@ class ReturnDocument extends Model
             'return_date' => 'date:Y-m-d',
             'total_amount' => 'decimal:2',
             'refunded_amount' => 'decimal:2',
+            'is_legacy' => 'boolean',
         ];
     }
 

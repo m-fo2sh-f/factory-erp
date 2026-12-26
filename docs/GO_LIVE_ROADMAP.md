@@ -181,9 +181,38 @@ tantawi-usb/
    C:\tantawi\runtime\php\php.exe artisan factories:seed
    ```
 5. شغّل `C:\tantawi\deploy\setup-tantawi-server.ps1` **كـ Administrator**.
-6. افتح أيقونة **«مصنع الطنطاوي»** من الديسكتوب → ادخل لكل مصنع (`admin` / `123456`) → من **الإعدادات**:
-   - أدخل اسم وعنوان وتليفونات كل مصنع الحقيقية.
-   - **غيّر كلمة المرور الافتراضية فوراً!**
+6. افتح أيقونة **«مصنع الطنطاوي»** من الديسكتوب ← ادخل لكل مصنع بكلمة المرور القوية التي عيّنتها في `.env` (`FACTORY_1_ADMIN_PASSWORD` / `FACTORY_2_ADMIN_PASSWORD` — يرفض النظام كلمات المرور الضعيفة أو المفقودة في بيئة الإنتاج).
+   - من **الإعدادات**: أدخل اسم وعنوان وتليفونات كل مصنع الحقيقية.
+
+### ملحق أمني وتشغيلي إلزامي قبل التسليم النهائي (إصدار 1.1.0)
+1. **مستخدمو MariaDB بصلاحيات مقيدة (بدل `root`):**
+   - أنشئ مستخدم تطبيق لكل قاعدة بصلاحيات DML فقط:
+     ```sql
+     CREATE USER 'tantawi_f1'@'127.0.0.1' IDENTIFIED BY '<STRONG_F1_PASS>';
+     GRANT SELECT, INSERT, UPDATE, DELETE ON tantawi_factory_1.* TO 'tantawi_f1'@'127.0.0.1';
+     CREATE USER 'tantawi_f2'@'127.0.0.1' IDENTIFIED BY '<STRONG_F2_PASS>';
+     GRANT SELECT, INSERT, UPDATE, DELETE ON tantawi_factory_2.* TO 'tantawi_f2'@'127.0.0.1';
+     CREATE USER 'tantawi_backup'@'127.0.0.1' IDENTIFIED BY '<STRONG_BACKUP_PASS>';
+     GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES ON tantawi_factory_1.* TO 'tantawi_backup'@'127.0.0.1';
+     GRANT SELECT, SHOW VIEW, TRIGGER, LOCK TABLES ON tantawi_factory_2.* TO 'tantawi_backup'@'127.0.0.1';
+     FLUSH PRIVILEGES;
+     ```
+   - *(يُحتفظ بمستخدم منفصل للـ Migrations فقط عند تشغيل `release-to-live.ps1`.)*
+2. **تقييد حساب خدمات Windows (`NSSM`):**
+   - أنشئ حساب Windows محلي قياسي (غير Admin) مثل `tantawi_svc` وامنحه صلاحية Modify فقط على `C:\tantawi\backend\storage` و`C:\tantawi\runtime\caddy` وRead على باقي `C:\tantawi`، واضبط `TantawiPHP` و`TantawiWeb` للعمل به.
+3. **تدوير كلمة مرور تشفير الباك أب (`$ArchivePassword`):**
+   - استخدم كلمة مرور قوية (**16 حرفاً فأكثر**) في `C:\tantawi\scripts\backup-config.ps1`.
+   - احتفظ بنسخة مطبوعة/خارجية في خزنة المالك (فقدانها يعني استحالة فك الأرشيفات المشفّرة).
+   - لا تُغيّرها قبل الاحتفاظ بالنسخة القديمة لفك الأرشيفات السابقة.
+4. **HTTPS المحلي + Tailscale ACL + الجدار الناري:**
+   - **ممنوع** فتح بورت `80` على الراوتر أو تفعيل `Tailscale Funnel`.
+   - في لوحة Tailscale، اضبط ACL يقصر الوصول لبورت `80`/`443` على موبايل صاحب المصنع فقط.
+   - لتأمين شبكة Wi-Fi الداخلية (LAN)، إما قصر Caddy على `127.0.0.1` + واجهة Tailscale فقط، أو تفعيل شهادة محلية موثوقة (`caddy tls internal` وتثبيت شهادة الجذر على الموبايلات).
+   - **Tailscale وحده يشفّر الاتصال عن بُعد عبر 4G ولا يشفّر HTTP داخل Wi-Fi المصنع المحلي.**
+5. **المراقبة الدورية والتحديثات (`Release-to-live`):**
+   - فعّل `scripts\monitor-tantawi.ps1` في Task Scheduler كل ساعة (`HEALTH_ALERT.txt` عند أي توقف للخدمات أو امتلاء القرص `< 10 GB` أو تأخر الباك أب `> 26 ساعة`).
+   - استخدم `scripts\release-to-live.ps1` لأي تحديث قادم (يأخذ باك أب، يحفظ نقطة رجوع، يزامن `backend`/`frontend`/`deploy`/`scripts` دون `.env`/`storage`، يطبّق Migrations، يتحقق من `/up` و`factories:reconcile`).
+   - للاسترجاع التجريبي الآمن: `restore-tantawi.ps1 -ArchivePath <file> -RestoreDbSuffix "_drill"`. الكتابة فوق الإنتاج تتطلب `-OverwriteProduction -ConfirmPhrase "RESTORE-PRODUCTION"` صراحةً.
 
 ### ثالثاً: تثبيت IP اللابتوب من الراوتر (DHCP Reservation) (5 دقائق)
 > ده اللي بيمنع لينك الموبايل يتغير كل ما الكهربا تقطع والراوتر يشتغل تاني!

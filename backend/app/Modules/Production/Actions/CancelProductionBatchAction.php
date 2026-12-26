@@ -8,6 +8,8 @@ use App\Modules\Catalog\Models\Item;
 use App\Modules\Inventory\Contracts\StockLotIssuerInterface;
 use App\Modules\Inventory\Contracts\StockLotReceiverInterface;
 use App\Modules\Production\Models\ProductionBatch;
+use App\Support\Accounting\DatePolicyGuard;
+use App\Support\Audit\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,6 +24,7 @@ final class CancelProductionBatchAction
     {
         return DB::transaction(function () use ($batchId, $userId): ProductionBatch {
             $batch = ProductionBatch::query()->where('id', $batchId)->lockForUpdate()->firstOrFail();
+            DatePolicyGuard::assertPeriodOpenForCancel(now()->toDateString(), 'batch');
             if ($batch->status === 'cancelled') {
                 throw ValidationException::withMessages([
                     'batch' => ['تم إلغاء إذن التقفيل هذا مسبقاً'],
@@ -60,6 +63,14 @@ final class CancelProductionBatchAction
             }
 
             $batch->update(['status' => 'cancelled']);
+
+            AuditLogger::log(
+                action: 'production.cancelled',
+                entityType: 'production_batch',
+                entityId: $batch->id,
+                userId: $userId,
+                reason: "إلغاء تقفيل شيفت {$batch->batch_code}",
+            );
 
             return $batch->load(['finishedItem:id,code,name,unit', 'materials.item:id,code,name,unit,type']);
         });
