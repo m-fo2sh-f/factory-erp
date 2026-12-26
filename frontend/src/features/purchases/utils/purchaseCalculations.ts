@@ -6,10 +6,16 @@ import {
 } from '../../../shared/utils/decimalCalc'
 import { formatQty } from '../../../shared/utils/formatters'
 import { isNonNegativeMoney, isNonNegativeQty } from '../../../shared/utils/validation'
+import type { ItemType, ItemUnit } from '../../catalog/types'
+import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import type { PurchaseInvoice } from '../types'
 
 export interface PurchaseFormLine {
   item_id: string
+  item_label?: string
+  item_type?: ItemType
+  item_unit?: ItemUnit
+  default_cost_price?: string
   rolls_count: string
   gross_quantity: string
   tare_weight: string
@@ -51,6 +57,9 @@ export function linesFromCopiedInvoice(source: PurchaseInvoice | null): Purchase
 
     return {
       item_id: String(line.item_id),
+      item_label: `${line.item_name} (${ITEM_SHORT_UNIT_LABELS[line.item_unit]})`,
+      item_type: line.item_type,
+      item_unit: line.item_unit,
       rolls_count: line.rolls_count !== null ? String(line.rolls_count) : '',
       gross_quantity: cleanQtyInput(line.gross_quantity),
       tare_weight: compareDecimal(line.tare_weight, '0', 3) > 0 ? cleanQtyInput(line.tare_weight) : '',

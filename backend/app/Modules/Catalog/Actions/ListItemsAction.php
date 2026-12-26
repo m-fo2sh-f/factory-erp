@@ -13,7 +13,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 final class ListItemsAction
 {
     /**
-     * @param  array{type?: ?string, search?: ?string, low_stock?: bool, active_only?: bool, per_page?: int}  $filters
+     * @param  array{type?: ?string, exclude_type?: ?string, search?: ?string, low_stock?: bool, active_only?: bool, per_page?: int}  $filters
      * @return array{paginator: LengthAwarePaginator<int, Item>, summary: array{total_items: int, low_stock_count: int, fabric_count: int, supply_count: int, finished_count: int}}
      */
     public function execute(array $filters): array
@@ -24,6 +24,10 @@ final class ListItemsAction
 
         if (! empty($filters['type'])) {
             $query->where('type', $filters['type']);
+        }
+
+        if (! empty($filters['exclude_type'])) {
+            $query->where('type', '!=', $filters['exclude_type']);
         }
 
         if (! empty($filters['active_only'])) {

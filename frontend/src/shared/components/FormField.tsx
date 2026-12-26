@@ -12,6 +12,7 @@ interface BaseFieldProps {
   autoCapitalize?: string
   autoCorrect?: 'on' | 'off'
   className?: string
+  error?: string
 }
 
 interface TextInputFieldProps extends BaseFieldProps {
@@ -35,6 +36,7 @@ export function TextInputField({
   autoCapitalize,
   autoCorrect,
   className = '',
+  error,
 }: TextInputFieldProps) {
   const isNumericField = inputMode === 'decimal' || inputMode === 'numeric'
   const resolvedAutoComplete =
@@ -58,14 +60,24 @@ export function TextInputField({
         autoComplete={resolvedAutoComplete}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
+        aria-invalid={error ? 'true' : undefined}
         value={value}
         onChange={(e) => {
           const raw = e.target.value
           onChange(isNumericField ? normalizeDigitsToAscii(raw) : raw)
         }}
         placeholder={placeholder}
-        className={`min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-right text-sm text-slate-900 outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15 ${className}`}
+        className={`min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-right text-sm text-slate-900 outline-none focus:ring-2 ${
+          error
+            ? 'border-red-400 focus:border-red-600 focus:ring-red-200'
+            : 'border-slate-300 focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15'
+        } ${className}`}
       />
+      {error ? (
+        <p role="alert" className="text-[11px] font-semibold text-red-700">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -81,6 +93,7 @@ export function TextAreaField({
   onChange,
   placeholder,
   rows = 2,
+  error,
 }: TextAreaFieldProps) {
   return (
     <div className="space-y-1.5">
@@ -91,11 +104,21 @@ export function TextAreaField({
         id={id}
         name={id}
         rows={rows}
+        aria-invalid={error ? 'true' : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
+        className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:ring-2 ${
+          error
+            ? 'border-red-400 focus:border-red-600 focus:ring-red-200'
+            : 'border-slate-300 focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15'
+        }`}
       />
+      {error ? (
+        <p role="alert" className="text-[11px] font-semibold text-red-700">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

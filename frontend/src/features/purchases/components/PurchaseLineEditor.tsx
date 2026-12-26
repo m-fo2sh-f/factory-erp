@@ -1,17 +1,18 @@
 import { Trash2 } from 'lucide-react'
 import { TextInputField } from '../../../shared/components/FormField'
-import { SelectField } from '../../../shared/components/SelectField'
 import { compareDecimal } from '../../../shared/utils/decimalCalc'
 import { formatMoney, formatQty } from '../../../shared/utils/formatters'
+import { ItemSearchSelect } from '../../catalog/components/ItemSearchSelect'
 import { ITEM_SHORT_UNIT_LABELS, type CatalogItem } from '../../catalog/types'
 import { computeLinePreview, type PurchaseFormLine } from '../utils/purchaseCalculations'
 
 interface PurchaseLineEditorProps {
   index: number
   line: PurchaseFormLine
-  items: CatalogItem[]
   canRemove: boolean
-  onSelectItem: (itemId: string) => void
+  disabled?: boolean
+  errors?: Record<string, string>
+  onSelectItem: (itemId: string, item: CatalogItem | null) => void
   onChange: (patch: Partial<PurchaseFormLine>) => void
   onRemove: () => void
 }
@@ -19,19 +20,17 @@ interface PurchaseLineEditorProps {
 export function PurchaseLineEditor({
   index,
   line,
-  items,
   canRemove,
+  disabled = false,
+  errors = {},
   onSelectItem,
   onChange,
   onRemove,
 }: PurchaseLineEditorProps) {
   const rowNum = index + 1
-  const selectedItem = items.find((item) => String(item.id) === line.item_id)
-  const unitWord = selectedItem ? ITEM_SHORT_UNIT_LABELS[selectedItem.unit] : 'وحدة'
-  const isFabric = selectedItem?.type === 'fabric'
-  const supportsWeightDeduction = selectedItem
-    ? selectedItem.type === 'fabric' || selectedItem.unit === 'kg'
-    : false
+  const unitWord = line.item_unit ? ITEM_SHORT_UNIT_LABELS[line.item_unit] : 'وحدة'
+  const isFabric = line.item_type === 'fabric'
+  const supportsWeightDeduction = line.item_type === 'fabric' || line.item_unit === 'kg'
   const preview = computeLinePreview(line)
   const hasInvalidTare =
     supportsWeightDeduction &&
@@ -43,29 +42,27 @@ export function PurchaseLineEditor({
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1">
-          <SelectField
+          <ItemSearchSelect
             id={`purchase_item_${index}`}
             label={`الصنف #${rowNum}`}
             ariaLabel={`صنف السطر ${rowNum}`}
-            compact
-            value={line.item_id}
-            onChange={onSelectItem}
-            options={[
-              { value: '', label: 'اختر القماش أو المستلزم...' },
-              ...items.map((item) => ({
-                value: String(item.id),
-                label: `${item.name} (${ITEM_SHORT_UNIT_LABELS[item.unit]})`,
-              })),
-            ]}
+            excludeType="finished"
+            selectedId={line.item_id}
+            initialLabel={line.item_label ?? ''}
+            placeholder="ابحث باسم القماش أو المستلزم..."
+            disabled={disabled}
+            error={errors[`items.${index}.item_id`]}
+            onSelect={onSelectItem}
           />
         </div>
 
         {canRemove ? (
           <button
             type="button"
+            disabled={disabled}
             aria-label={`حذف السطر ${rowNum}`}
             onClick={onRemove}
-            className="mt-5 flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            className="mt-5 flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -83,6 +80,7 @@ export function PurchaseLineEditor({
             dir="auto"
             inputMode="numeric"
             placeholder="اختياري"
+            error={errors[`items.${index}.rolls_count`]}
           />
         ) : null}
 
@@ -96,6 +94,7 @@ export function PurchaseLineEditor({
           dir="auto"
           inputMode="decimal"
           placeholder="0"
+          error={errors[`items.${index}.gross_quantity`] ?? errors[`items.${index}.quantity`]}
         />
 
         {supportsWeightDeduction ? (
@@ -109,6 +108,7 @@ export function PurchaseLineEditor({
             dir="auto"
             inputMode="decimal"
             placeholder="0"
+            error={errors[`items.${index}.tare_weight`]}
           />
         ) : null}
 
@@ -122,6 +122,7 @@ export function PurchaseLineEditor({
           dir="auto"
           inputMode="decimal"
           placeholder="0.00"
+          error={errors[`items.${index}.unit_price`]}
         />
 
         <div className="col-span-2 sm:col-span-4 sm:max-w-xs">
@@ -135,6 +136,7 @@ export function PurchaseLineEditor({
             dir="auto"
             inputMode="decimal"
             placeholder={preview.autoSubtotal}
+            error={errors[`items.${index}.subtotal`]}
           />
         </div>
       </div>
@@ -155,15 +157,15 @@ export function PurchaseLineEditor({
           <strong className="num-ltr text-slate-900">{formatMoney(preview.effectiveSubtotal)}</strong> جنيه
         </span>
       </div>
-      {selectedItem && line.unit_price.trim() !== '' && Number(selectedItem.default_cost_price) > 0 ? (() => {
-        const refPrice = Number(selectedItem.default_cost_price)
+      {line.default_cost_price && line.unit_price.trim() !== '' && Number(line.default_cost_price) > 0 ? (() => {
+        const refPrice = Number(line.default_cost_price)
         const enteredPrice = Number(line.unit_price)
         if (!Number.isFinite(enteredPrice) || enteredPrice <= 0) return null
         const diffPct = Math.abs((enteredPrice - refPrice) / refPrice) * 100
         if (diffPct >= 5) {
           return (
             <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
-              تنبيه تغيّر سعر: السعر المرجعي بالمخزن {formatMoney(selectedItem.default_cost_price)} ج — تأكد من مطابقة سعر فاتورة المورد.
+              تنبيه تغيّر سعر: السعر المرجعي بالمخزن {formatMoney(line.default_cost_price)} ج — تأكد من مطابقة سعر فاتورة المورد.
             </p>
           )
         }

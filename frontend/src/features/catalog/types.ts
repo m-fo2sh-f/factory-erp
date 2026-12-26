@@ -39,6 +39,7 @@ export interface ItemsSummary {
 
 export interface ItemListFilters {
   type?: ItemType
+  exclude_type?: ItemType
   search?: string
   low_stock?: boolean
   active_only?: boolean

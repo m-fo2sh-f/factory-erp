@@ -1,11 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
+import {
+  createIdempotencyKey,
+  extractApiErrorMessage,
+  extractApiFieldErrors,
+} from '../../../shared/api/client'
 import type { FormStatusMessage } from '../../../shared/types/forms'
 import { compareDecimal, subDecimal, sumDecimal } from '../../../shared/utils/decimalCalc'
-import { isNonNegativeMoney } from '../../../shared/utils/validation'
+import { focusFirstFieldError } from '../../../shared/utils/focusFirstError'
+import { isNonNegativeMoney, isNonNegativeQty, isPositiveQty } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
-import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
+import { ITEM_SHORT_UNIT_LABELS, type CatalogItem } from '../../catalog/types'
 import { createPurchaseInvoiceRequest, fetchSupplierLastPrice } from '../api/purchasesApi'
 import type { ImmediatePaymentMethod, PurchaseInvoice } from '../types'
 import { invalidatePurchaseCaches } from '../utils/purchaseCache'
@@ -16,7 +21,26 @@ import {
   todayIso,
   type PurchaseFormLine,
 } from '../utils/purchaseCalculations'
-import { validatePurchaseInvoiceForm } from '../utils/purchaseValidation'
+
+function resolvePurchaseErrorElementId(key: string): string | null {
+  if (key === 'party_id') return 'purchase_supplier'
+  if (key === 'invoice_date') return 'purchase_date'
+  if (key === 'supplier_invoice_ref') return 'purchase_supplier_ref'
+  if (key === 'discount') return 'purchase_discount'
+  if (key === 'paid_amount') return 'purchase_paid'
+  if (key === 'cheque_amount') return 'purchase_cheque_amount'
+  if (key === 'cheque_due_date') return 'purchase_cheque_due_date'
+  const lineMatch = /^items\.(\d+)\.(\w+)$/.exec(key)
+  if (!lineMatch) return null
+  const [, idx, field] = lineMatch
+  if (field === 'item_id') return `purchase_item_${idx}`
+  if (field === 'gross_quantity' || field === 'quantity') return `purchase_gross_${idx}`
+  if (field === 'tare_weight') return `purchase_tare_${idx}`
+  if (field === 'unit_price') return `purchase_price_${idx}`
+  if (field === 'subtotal') return `purchase_custom_sub_${idx}`
+  if (field === 'rolls_count') return `purchase_rolls_${idx}`
+  return null
+}
 
 export function usePurchaseInvoiceForm(
   copyFrom: PurchaseInvoice | null,
@@ -26,14 +50,6 @@ export function usePurchaseInvoiceForm(
   const { factoryKey } = useAuth()
   const lastPriceSeq = useRef(0)
   const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
-
-  const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
-  const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
-
-  const purchasableItems = useMemo(
-    () => [...(fabricsQuery.data?.data ?? []), ...(suppliesQuery.data?.data ?? [])],
-    [fabricsQuery.data, suppliesQuery.data],
-  )
 
   const [partyId, setPartyId] = useState(copyFrom ? String(copyFrom.party_id) : '')
   const [supplierInvoiceRef, setSupplierInvoiceRef] = useState('')
@@ -50,6 +66,7 @@ export function usePurchaseInvoiceForm(
   const [notes, setNotes] = useState(copyFrom?.notes ?? '')
   const [lines, setLines] = useState<PurchaseFormLine[]>(() => linesFromCopiedInvoice(copyFrom))
   const [status, setStatus] = useState<FormStatusMessage>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const subtotal = useMemo(
     () => sumDecimal(lines.map((line) => computeLinePreview(line).effectiveSubtotal), 2),
@@ -64,6 +81,15 @@ export function usePurchaseInvoiceForm(
   const remainingAfterCheque = subDecimal(remainingAmount, safeCheque, 2)
 
   const partyIdRef = useRef(partyId)
+
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!(key in prev)) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
 
   const applyPriceHint = async (
     targetPartyId: string,
@@ -94,21 +120,21 @@ export function usePurchaseInvoiceForm(
 
   const handleSelectSupplier = (nextPartyId: string) => {
     setPartyId(nextPartyId)
+    clearFieldError('party_id')
     partyIdRef.current = nextPartyId
     if (!nextPartyId) return
     const seq = ++lastPriceSeq.current
     lines.forEach((line, idx) => {
       if (!line.item_id) return
-      const found = purchasableItems.find((entry) => String(entry.id) === line.item_id)
-      const fallback = found?.default_cost_price ?? ''
+      const fallback = line.default_cost_price ?? ''
       if (line.unit_price === '' || line.unit_price === fallback) {
         void applyPriceHint(nextPartyId, idx, line.item_id, seq, fallback)
       }
     })
   }
 
-  const handleSelectItem = (index: number, nextItemId: string) => {
-    const item = purchasableItems.find((entry) => String(entry.id) === nextItemId)
+  const handleSelectItem = (index: number, nextItemId: string, item: CatalogItem | null) => {
+    clearFieldError(`items.${index}.item_id`)
     const supportsWeightDeduction = item ? item.type === 'fabric' || item.unit === 'kg' : false
     const defaultCost =
       item?.default_cost_price && compareDecimal(item.default_cost_price, '0', 2) > 0
@@ -121,7 +147,11 @@ export function usePurchaseInvoiceForm(
           ? {
               ...line,
               item_id: nextItemId,
-              unit_price: defaultCost,
+              item_label: item ? `${item.name} (${ITEM_SHORT_UNIT_LABELS[item.unit]})` : '',
+              item_type: item?.type,
+              item_unit: item?.unit,
+              default_cost_price: defaultCost,
+              unit_price: item ? defaultCost : '',
               custom_subtotal: '',
               rolls_count: item?.type === 'fabric' ? line.rolls_count : '',
               tare_weight: supportsWeightDeduction ? line.tare_weight : '',
@@ -170,80 +200,128 @@ export function usePurchaseInvoiceForm(
     },
     onSuccess: async (saved) => {
       submitKeyRef.current = null
+      setFieldErrors({})
       await invalidatePurchaseCaches(queryClient, factoryKey)
       onSaved(saved)
     },
     onError: (error) => {
-      // Preserve Idempotency-Key on ambiguous network drop/timeout; clear ONLY on explicit 4xx rejection
-      const status = (error as { response?: { status?: number } })?.response?.status
-      if (status && status >= 400 && status < 500) submitKeyRef.current = null
+      const httpStatus = (error as { response?: { status?: number } })?.response?.status
+      if (httpStatus && httpStatus >= 400 && httpStatus < 500) submitKeyRef.current = null
+      const extracted = extractApiFieldErrors(error)
+      setFieldErrors(extracted)
+      if (Object.keys(extracted).length > 0) {
+        focusFirstFieldError(extracted, resolvePurchaseErrorElementId)
+      }
       setStatus({ type: 'error', text: extractApiErrorMessage(error, 'تعذر حفظ فاتورة الشراء') })
     },
   })
 
   const updateLine = (index: number, patch: Partial<PurchaseFormLine>) => {
     setLines((prev) => prev.map((line, idx) => (idx === index ? { ...line, ...patch } : line)))
+    Object.keys(patch).forEach((k) => {
+      clearFieldError(`items.${index}.${k === 'custom_subtotal' ? 'subtotal' : k}`)
+    })
+  }
+
+  const failValidation = (errors: Record<string, string>, message: string) => {
+    setFieldErrors(errors)
+    setStatus({ type: 'error', text: message })
+    focusFirstFieldError(errors, resolvePurchaseErrorElementId)
   }
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     setStatus(null)
-    const error = validatePurchaseInvoiceForm({
-      partyId,
-      invoiceDate,
-      lines,
-      discount,
-      safeDiscount,
-      subtotal,
-      totalAmount,
-      paidAmount,
-      safePaid,
+    setFieldErrors({})
+    const errs: Record<string, string> = {}
+
+    if (!partyId) errs.party_id = 'يرجى اختيار المورد أولاً'
+    if (!invoiceDate) errs.invoice_date = 'يرجى تحديد تاريخ الفاتورة'
+
+    lines.forEach((line, idx) => {
+      const rowNum = idx + 1
+      if (!line.item_id) errs[`items.${idx}.item_id`] = `يرجى اختيار الصنف في السطر رقم ${rowNum}`
+      if (!isPositiveQty(line.gross_quantity)) {
+        errs[`items.${idx}.gross_quantity`] = `الكمية غير صالحة في السطر رقم ${rowNum}`
+      }
+      if (line.tare_weight.trim() !== '') {
+        if (!isNonNegativeQty(line.tare_weight)) {
+          errs[`items.${idx}.tare_weight`] = `وزن الغلاف غير صالح في السطر رقم ${rowNum}`
+        } else if (isPositiveQty(line.gross_quantity) && compareDecimal(line.tare_weight, line.gross_quantity, 3) >= 0) {
+          errs[`items.${idx}.tare_weight`] = `خصم الغلاف يجب أن يكون أقل من الوزن القائم في السطر رقم ${rowNum}`
+        }
+      }
+      if (line.unit_price.trim() === '' || !isNonNegativeMoney(line.unit_price)) {
+        errs[`items.${idx}.unit_price`] = `يرجى إدخال السعر الصحيح في السطر رقم ${rowNum}`
+      }
+      if (line.custom_subtotal.trim() !== '' && !isNonNegativeMoney(line.custom_subtotal)) {
+        errs[`items.${idx}.subtotal`] = `الإجمالي اليدوي غير صالح في السطر رقم ${rowNum}`
+      }
     })
-    if (error) {
-      setStatus({ type: 'error', text: error })
-      return
-    }
+
+    if (discount.trim() !== '' && !isNonNegativeMoney(discount)) errs.discount = 'قيمة الخصم غير صحيحة'
+    else if (compareDecimal(safeDiscount, subtotal, 2) > 0) errs.discount = 'الخصم لا يمكن أن يتجاوز إجمالي الأصناف'
+
+    if (paidAmount.trim() !== '' && !isNonNegativeMoney(paidAmount)) errs.paid_amount = 'قيمة المدفوع غير صحيحة'
+    else if (compareDecimal(safePaid, totalAmount, 2) > 0) errs.paid_amount = 'المدفوع لا يمكن أن يزيد عن صافي الفاتورة'
+
     if (hasCheque && chequeAmount.trim()) {
       if (!isNonNegativeMoney(chequeAmount) || compareDecimal(chequeAmount, '0', 2) <= 0) {
-        setStatus({ type: 'error', text: 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر' })
-        return
+        errs.cheque_amount = 'يرجى إدخال قيمة شيك آجل صحيحة أكبر من صفر'
+      } else if (compareDecimal(safeCheque, remainingAmount, 2) > 0) {
+        errs.cheque_amount = 'مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة'
       }
-      if (!chequeDueDate) {
-        setStatus({ type: 'error', text: 'يرجى تحديد تاريخ استحقاق الشيك الآجل' })
-        return
-      }
-      if (compareDecimal(safeCheque, remainingAmount, 2) > 0) {
-        setStatus({ type: 'error', text: 'مجموع المدفوع الفوري والشيك الآجل لا يمكن أن يزيد عن صافي الفاتورة' })
-        return
-      }
+      if (!chequeDueDate) errs.cheque_due_date = 'يرجى تحديد تاريخ استحقاق الشيك الآجل'
+    }
+
+    const firstMsg = Object.values(errs)[0]
+    if (firstMsg) {
+      failValidation(errs, firstMsg)
+      return
+    }
+    if (compareDecimal(totalAmount, '0', 2) <= 0) {
+      setStatus({ type: 'error', text: 'صافي الفاتورة يجب أن يكون أكبر من صفر' })
+      return
     }
     mutation.mutate()
   }
 
   return {
-    purchasableItems,
-    isLoadingOptions: fabricsQuery.isLoading || suppliesQuery.isLoading,
-    isOptionsError: fabricsQuery.isError || suppliesQuery.isError,
     partyId,
     handleSelectSupplier,
     supplierInvoiceRef,
     setSupplierInvoiceRef,
     invoiceDate,
-    setInvoiceDate,
+    setInvoiceDate: (v: string) => {
+      setInvoiceDate(v)
+      clearFieldError('invoice_date')
+    },
     discount,
-    setDiscount,
+    setDiscount: (v: string) => {
+      setDiscount(v)
+      clearFieldError('discount')
+    },
     paidAmount,
-    setPaidAmount,
+    setPaidAmount: (v: string) => {
+      setPaidAmount(v)
+      clearFieldError('paid_amount')
+    },
     paymentMethod,
     setPaymentMethod,
     hasCheque,
     setHasCheque,
     chequeAmount,
-    setChequeAmount,
+    setChequeAmount: (v: string) => {
+      setChequeAmount(v)
+      clearFieldError('cheque_amount')
+    },
     chequeNumber,
     setChequeNumber,
     chequeDueDate,
-    setChequeDueDate,
+    setChequeDueDate: (v: string) => {
+      setChequeDueDate(v)
+      clearFieldError('cheque_due_date')
+    },
     safeCheque,
     remainingAfterCheque,
     notes,
@@ -253,6 +331,7 @@ export function usePurchaseInvoiceForm(
     totalAmount,
     remainingAmount,
     status,
+    fieldErrors,
     isSaving: mutation.isPending,
     updateLine,
     handleSelectItem,

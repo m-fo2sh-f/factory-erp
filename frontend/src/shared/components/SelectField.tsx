@@ -14,6 +14,7 @@ interface SelectFieldProps {
   disabled?: boolean
   compact?: boolean
   ariaLabel?: string
+  error?: string
 }
 
 export function SelectField({
@@ -25,6 +26,7 @@ export function SelectField({
   disabled = false,
   compact = false,
   ariaLabel,
+  error,
 }: SelectFieldProps) {
   return (
     <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
@@ -38,10 +40,15 @@ export function SelectField({
         id={id}
         name={id}
         aria-label={ariaLabel}
+        aria-invalid={error ? 'true' : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15 disabled:bg-slate-100 disabled:text-slate-500"
+        className={`min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-500 ${
+          error
+            ? 'border-red-400 focus:border-red-600 focus:ring-red-200'
+            : 'border-slate-300 focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15'
+        }`}
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>
@@ -49,6 +56,11 @@ export function SelectField({
           </option>
         ))}
       </select>
+      {error ? (
+        <p role="alert" className="text-[11px] font-semibold text-red-700">
+          {error}
+        </p>
+      ) : null}
     </div>
   )
 }

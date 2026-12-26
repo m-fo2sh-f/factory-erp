@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { useState, type FormEvent } from 'react'
+import { extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
 import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
-import { SelectField } from '../../../shared/components/SelectField'
+import { focusFirstFieldError } from '../../../shared/utils/focusFirstError'
 import { formatArabicDate, formatQty } from '../../../shared/utils/formatters'
 import { isPositiveQty } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
-import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
+import { ItemSearchSelect } from '../../catalog/components/ItemSearchSelect'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 import {
@@ -30,8 +30,9 @@ export function ShopFloorIssuesSection() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [issueDate, setIssueDate] = useState(todayIso())
   const [notes, setNotes] = useState('')
-  const [rows, setRows] = useState([{ item_id: '', quantity: '' }])
+  const [rows, setRows] = useState([{ item_id: '', item_label: '', quantity: '' }])
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
 
   const listQuery = useQuery({
@@ -39,12 +40,6 @@ export function ShopFloorIssuesSection() {
     queryFn: ({ signal }) => fetchShopFloorIssues(page, signal),
     enabled: Boolean(factoryKey),
   })
-  const suppliesQuery = useItemsQuery({ type: 'supply', active_only: true, per_page: 100 })
-  const fabricsQuery = useItemsQuery({ type: 'fabric', active_only: true, per_page: 100 })
-  const rawItems = useMemo(
-    () => [...(suppliesQuery.data?.data ?? []), ...(fabricsQuery.data?.data ?? [])],
-    [suppliesQuery.data, fabricsQuery.data],
-  )
 
   const invalidate = () =>
     Promise.all([
@@ -64,7 +59,16 @@ export function ShopFloorIssuesSection() {
       setModalOpen(false)
       setBanner(`تم تسجيل إذن الصرف للصالة ${saved.issue_number}`)
     },
-    onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ إذن الصرف')),
+    onError: (err) => {
+      const extracted = extractApiFieldErrors(err)
+      setFieldErrors(extracted)
+      focusFirstFieldError(extracted, (k) => {
+        if (k === 'issue_date') return 'issue_date'
+        const m = /^items\.(\d+)\.(\w+)$/.exec(k)
+        return m ? (m[2] === 'item_id' ? `iss_item_${m[1]}` : `iss_qty_${m[1]}`) : null
+      })
+      setFormError(extractApiErrorMessage(err, 'تعذر حفظ إذن الصرف'))
+    },
   })
 
   const cancelMutation = useMutation({
@@ -80,9 +84,21 @@ export function ShopFloorIssuesSection() {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     setFormError(null)
-    for (const [idx, r] of rows.entries()) {
-      if (!r.item_id) return setFormError(`يرجى اختيار الصنف في السطر رقم ${idx + 1}`)
-      if (!isPositiveQty(r.quantity)) return setFormError(`الكمية المصروفة غير صالحة في السطر رقم ${idx + 1}`)
+    setFieldErrors({})
+    const errs: Record<string, string> = {}
+    rows.forEach((r, idx) => {
+      if (!r.item_id) errs[`items.${idx}.item_id`] = `يرجى اختيار الصنف في السطر رقم ${idx + 1}`
+      if (!isPositiveQty(r.quantity)) errs[`items.${idx}.quantity`] = `الكمية المصروفة غير صالحة في السطر رقم ${idx + 1}`
+    })
+    const first = Object.values(errs)[0]
+    if (first) {
+      setFieldErrors(errs)
+      setFormError(first)
+      focusFirstFieldError(errs, (k) => {
+        const m = /^items\.(\d+)\.(\w+)$/.exec(k)
+        return m ? (m[2] === 'item_id' ? `iss_item_${m[1]}` : `iss_qty_${m[1]}`) : null
+      })
+      return
     }
     createMutation.mutate()
   }
@@ -100,7 +116,8 @@ export function ShopFloorIssuesSection() {
           onClick={() => {
             setIssueDate(todayIso())
             setNotes('')
-            setRows([{ item_id: '', quantity: '' }])
+            setRows([{ item_id: '', item_label: '', quantity: '' }])
+            setFieldErrors({})
             setFormError(null)
             setModalOpen(true)
           }}
@@ -191,27 +208,36 @@ export function ShopFloorIssuesSection() {
       )}
 
       {modalOpen ? (
-        <ModalDialog title="إذن صرف مجمّع للصالة" onClose={() => setModalOpen(false)}>
+        <ModalDialog
+          title="إذن صرف مجمّع للصالة"
+          hasUnsavedChanges={Boolean(notes.trim() || rows.some((r) => r.item_id || r.quantity.trim()))}
+          isSaving={createMutation.isPending}
+          onClose={() => setModalOpen(false)}
+        >
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError ? <AlertBanner variant="error" message={formError} /> : null}
-            <TextInputField id="issue_date" label="تاريخ الصرف" type="date" dir="ltr" value={issueDate} onChange={setIssueDate} />
+            <TextInputField id="issue_date" label="تاريخ الصرف" type="date" dir="ltr" value={issueDate} onChange={setIssueDate} error={fieldErrors.issue_date} />
             <div className="space-y-2">
               {rows.map((row, idx) => (
-                <div key={idx} className="flex items-end gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                <div key={idx} className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
                   <div className="flex-1">
-                    <SelectField
+                    <ItemSearchSelect
                       id={`iss_item_${idx}`}
                       label={`الصنف #${idx + 1}`}
-                      compact
-                      value={row.item_id}
-                      onChange={(val) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, item_id: val } : r)))}
-                      options={[
-                        { value: '', label: 'اختر الخيط أو المستلزم...' },
-                        ...rawItems.map((i) => ({
-                          value: String(i.id),
-                          label: `${i.name} (${ITEM_SHORT_UNIT_LABELS[i.unit]})`,
-                        })),
-                      ]}
+                      excludeType="finished"
+                      selectedId={row.item_id}
+                      initialLabel={row.item_label}
+                      disabled={createMutation.isPending}
+                      error={fieldErrors[`items.${idx}.item_id`]}
+                      onSelect={(val, item) =>
+                        setRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx
+                              ? { ...r, item_id: val, item_label: item ? `${item.name} (${ITEM_SHORT_UNIT_LABELS[item.unit]})` : '' }
+                              : r,
+                          ),
+                        )
+                      }
                     />
                   </div>
                   <div className="w-28">
@@ -222,15 +248,17 @@ export function ShopFloorIssuesSection() {
                       inputMode="decimal"
                       dir="auto"
                       value={row.quantity}
+                      error={fieldErrors[`items.${idx}.quantity`]}
                       onChange={(val) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: val } : r)))}
                     />
                   </div>
                   {rows.length > 1 ? (
                     <button
                       type="button"
+                      disabled={createMutation.isPending}
                       aria-label="حذف السطر"
                       onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                      className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-700"
+                      className="mt-5 flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-red-700"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -239,7 +267,7 @@ export function ShopFloorIssuesSection() {
               ))}
               <button
                 type="button"
-                onClick={() => setRows((prev) => [...prev, { item_id: '', quantity: '' }])}
+                onClick={() => setRows((prev) => [...prev, { item_id: '', item_label: '', quantity: '' }])}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 text-xs font-semibold text-slate-700"
               >
                 <Plus className="h-4 w-4" />

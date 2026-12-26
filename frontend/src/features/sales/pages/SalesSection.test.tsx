@@ -106,7 +106,10 @@ describe('SalesSection', () => {
     const traderOption = await screen.findByRole('button', { name: /الحاج شعبان ومحمود/ })
     fireEvent.mouseDown(traderOption)
 
-    fireEvent.change(screen.getByLabelText('الموديل #1'), { target: { value: '2' } })
+    const itemInput = screen.getByLabelText('الموديل #1')
+    fireEvent.focus(itemInput)
+    const itemOption = await screen.findByRole('button', { name: /بيجامة زرار/ })
+    fireEvent.mouseDown(itemOption)
     await waitFor(() => {
       expect(screen.getByLabelText('سعر الدستة')).toHaveValue('1710.00')
     })

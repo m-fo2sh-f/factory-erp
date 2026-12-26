@@ -30,6 +30,7 @@ final class ListItemsRequest extends FormRequest
     {
         return [
             'type' => ['nullable', 'string', Rule::in(['fabric', 'supply', 'finished'])],
+            'exclude_type' => ['nullable', 'string', Rule::in(['fabric', 'supply', 'finished'])],
             'search' => ['nullable', 'string', 'max:150'],
             'low_stock' => ['nullable', 'boolean'],
             'active_only' => ['nullable', 'boolean'],
@@ -46,6 +47,7 @@ final class ListItemsRequest extends FormRequest
         return [
             'type.string' => 'نوع الصنف غير صحيح',
             'type.in' => 'نوع الصنف غير صحيح',
+            'exclude_type.in' => 'نوع الصنف المستبعد غير صحيح',
             'search.string' => 'نص البحث يجب أن يكون نصاً صحيحاً',
             'search.max' => 'نص البحث طويل جداً',
             'low_stock.boolean' => 'قيمة تصفية النواقص غير صالحة',

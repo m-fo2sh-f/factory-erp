@@ -126,58 +126,48 @@ describe('PurchasesSection', () => {
     })
 
     vi.mocked(catalogApi.fetchItems).mockImplementation(async (filters) => {
-      if (filters.type === 'supply') {
-        return {
-          success: true,
-          data: [
-            {
-              id: 7,
-              code: 'SUP-0001',
-              name: 'كيس وسط',
-              type: 'supply',
-              unit: 'piece',
-              pieces_per_unit: 1,
-              description: null,
-              current_stock: '100.000',
-              damaged_stock: '0.000',
-              min_stock: '0.000',
-              is_low_stock: false,
-              default_cost_price: '0.50',
-              default_sale_price: null,
-              is_active: true,
-            },
-          ],
-          summary: {
-            total_items: 2,
-            low_stock_count: 0,
-            fabric_count: 1,
-            supply_count: 1,
-            finished_count: 0,
-          },
-          meta: { current_page: 1, last_page: 1, per_page: 100, total: 1 },
-        }
+      const supplyItem = {
+        id: 7,
+        code: 'SUP-0001',
+        name: 'كيس وسط',
+        type: 'supply' as const,
+        unit: 'piece' as const,
+        pieces_per_unit: 1,
+        description: null,
+        current_stock: '100.000',
+        damaged_stock: '0.000',
+        min_stock: '0.000',
+        is_low_stock: false,
+        default_cost_price: '0.50',
+        default_sale_price: null,
+        is_active: true,
       }
+      const fabricItem = {
+        id: 5,
+        code: 'FAB-0001',
+        name: 'فاسيه مكس',
+        type: 'fabric' as const,
+        unit: 'kg' as const,
+        pieces_per_unit: 1,
+        description: null,
+        current_stock: '0.000',
+        damaged_stock: '0.000',
+        min_stock: '0.000',
+        is_low_stock: false,
+        default_cost_price: '122.00',
+        default_sale_price: null,
+        is_active: true,
+      }
+      const list =
+        filters.type === 'supply'
+          ? [supplyItem]
+          : filters.type === 'fabric'
+            ? [fabricItem]
+            : [fabricItem, supplyItem]
 
       return {
         success: true,
-        data: [
-          {
-            id: 5,
-            code: 'FAB-0001',
-            name: 'فاسيه مكس',
-            type: 'fabric',
-            unit: 'kg',
-            pieces_per_unit: 1,
-            description: null,
-            current_stock: '0.000',
-            damaged_stock: '0.000',
-            min_stock: '0.000',
-            is_low_stock: false,
-            default_cost_price: '122.00',
-            default_sale_price: null,
-            is_active: true,
-          },
-        ],
+        data: list,
         summary: {
           total_items: 2,
           low_stock_count: 0,
@@ -185,7 +175,7 @@ describe('PurchasesSection', () => {
           supply_count: 1,
           finished_count: 0,
         },
-        meta: { current_page: 1, last_page: 1, per_page: 100, total: 1 },
+        meta: { current_page: 1, last_page: 1, per_page: 25, total: list.length },
       }
     })
 
@@ -213,14 +203,16 @@ describe('PurchasesSection', () => {
     expect((await screen.findAllByText('شركة إيمان وشيرين')).length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'فاتورة شراء جديدة' }))
-    await screen.findByRole('option', { name: /كيس وسط/ })
+    const itemInput = screen.getByLabelText('صنف السطر 1')
 
     // Selecting supply hides tare_weight completely
-    fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '7' } })
+    fireEvent.focus(itemInput)
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /كيس وسط/ }))
     expect(screen.queryByLabelText('وزن الغلاف 1')).not.toBeInTheDocument()
 
     // Select fabric first, then supplier via debounced search combobox -> fetches last price
-    fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '5' } })
+    fireEvent.focus(itemInput)
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /فاسيه مكس/ }))
     const supplierInput = screen.getByLabelText('المورد')
     fireEvent.focus(supplierInput)
     const supplierOption = await screen.findByRole('button', { name: /شركة إيمان وشيرين/ })
@@ -326,19 +318,18 @@ describe('PurchasesSection', () => {
     fireEvent.focus(supplierInput2)
     const supplierOption2 = await screen.findByRole('button', { name: /شركة إيمان وشيرين/ })
     fireEvent.mouseDown(supplierOption2)
-    fireEvent.change(screen.getByLabelText('صنف السطر 1'), { target: { value: '5' } })
+    fireEvent.focus(screen.getByLabelText('صنف السطر 1'))
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /فاسيه مكس/ }))
     fireEvent.change(screen.getByLabelText('الوزن القائم 1'), { target: { value: '10' } })
     fireEvent.change(screen.getByLabelText('وزن الغلاف 1'), { target: { value: '10' } })
     fireEvent.change(screen.getByLabelText('سعر السطر 1'), { target: { value: '100' } })
     fireEvent.click(screen.getByRole('button', { name: 'حفظ فاتورة الشراء' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'خصم الغلاف يجب أن يكون أقل من الوزن القائم في السطر رقم 1',
-    )
+    expect(screen.getAllByRole('alert').some((el) => el.textContent?.includes('خصم الغلاف يجب أن يكون أقل من الوزن القائم في السطر رقم 1'))).toBe(true)
 
     fireEvent.change(screen.getByLabelText('وزن الغلاف 1'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'حفظ فاتورة الشراء' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'هذا المورد موقوف حالياً ولا يمكن إصدار فاتورة جديدة له',
-    )
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert').some((el) => el.textContent?.includes('هذا المورد موقوف حالياً ولا يمكن إصدار فاتورة جديدة له'))).toBe(true)
+    })
   })
 })

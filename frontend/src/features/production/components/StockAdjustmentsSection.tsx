@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
@@ -9,11 +9,12 @@ import { ModalDialog } from '../../../shared/components/ModalDialog'
 import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
 import { SelectField } from '../../../shared/components/SelectField'
+import { focusFirstFieldError } from '../../../shared/utils/focusFirstError'
 import { formatArabicDate, formatQty } from '../../../shared/utils/formatters'
 import { isNonNegativeQty, isPositiveQty } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
-import { useItemsQuery } from '../../catalog/hooks/useItemsQuery'
-import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
+import { ItemSearchSelect } from '../../catalog/components/ItemSearchSelect'
+import { ITEM_SHORT_UNIT_LABELS, type CatalogItem } from '../../catalog/types'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 import {
   cancelStockAdjustmentRequest,
@@ -35,20 +36,20 @@ export function StockAdjustmentsSection() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
   const [itemId, setItemId] = useState('')
+  const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null)
   const [adjType, setAdjType] = useState<StockAdjustmentType>('count_correction')
   const [quantity, setQuantity] = useState('')
   const [unitCost, setUnitCost] = useState('')
   const [adjDate, setAdjDate] = useState(todayIso())
   const [notes, setNotes] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const listQuery = useQuery({
     queryKey: ['stock-adjustments', factoryKey, page],
     queryFn: ({ signal }) => fetchStockAdjustments(page, signal),
     enabled: Boolean(factoryKey),
   })
-  const itemsQuery = useItemsQuery({ active_only: true, per_page: 100 })
-  const items = itemsQuery.data?.data ?? []
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -70,7 +71,18 @@ export function StockAdjustmentsSection() {
       setErrorBanner(null)
       setBanner(`تم تسجيل حركة التسوية ${saved.adjustment_number} بنجاح`)
     },
-    onError: (err) => setFormError(extractApiErrorMessage(err, 'تعذر حفظ التسوية')),
+    onError: (err) => {
+      const extracted = extractApiFieldErrors(err)
+      setFieldErrors(extracted)
+      focusFirstFieldError(extracted, (k) => {
+        if (k === 'item_id') return 'adj_item'
+        if (k === 'quantity') return 'adj_qty'
+        if (k === 'adjustment_date') return 'adj_date'
+        if (k === 'unit_cost') return 'adj_cost'
+        return null
+      })
+      setFormError(extractApiErrorMessage(err, 'تعذر حفظ التسوية'))
+    },
   })
 
   const cancelMutation = useMutation({
@@ -94,9 +106,18 @@ export function StockAdjustmentsSection() {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     setFormError(null)
-    if (!itemId) return setFormError('يرجى اختيار الصنف')
+    setFieldErrors({})
+    const errs: Record<string, string> = {}
+    if (!itemId) errs.item_id = 'يرجى اختيار الصنف'
     const validQty = adjType === 'count_correction' ? isNonNegativeQty(quantity) : isPositiveQty(quantity)
-    if (!validQty) return setFormError('يرجى إدخال كمية صحيحة')
+    if (!validQty) errs.quantity = 'يرجى إدخال كمية صحيحة'
+    const first = Object.values(errs)[0]
+    if (first) {
+      setFieldErrors(errs)
+      setFormError(first)
+      focusFirstFieldError(errs, (k) => (k === 'item_id' ? 'adj_item' : 'adj_qty'))
+      return
+    }
     mutation.mutate()
   }
 
@@ -112,11 +133,13 @@ export function StockAdjustmentsSection() {
           type="button"
           onClick={() => {
             setItemId('')
+            setSelectedItem(null)
             setAdjType('count_correction')
             setQuantity('')
             setUnitCost('')
             setAdjDate(todayIso())
             setNotes('')
+            setFieldErrors({})
             setFormError(null)
             setModalOpen(true)
           }}
@@ -210,45 +233,47 @@ export function StockAdjustmentsSection() {
       )}
 
       {modalOpen ? (
-        <ModalDialog title="تسوية جرد / رصيد مخزن" onClose={() => setModalOpen(false)}>
+        <ModalDialog
+          title="تسوية جرد / رصيد مخزن"
+          hasUnsavedChanges={Boolean(itemId || quantity.trim() || notes.trim())}
+          isSaving={mutation.isPending}
+          onClose={() => setModalOpen(false)}
+        >
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError ? <AlertBanner variant="error" message={formError} /> : null}
             <SelectField
               id="adj_type"
               label="نوع الحركة"
+              disabled={mutation.isPending}
               value={adjType}
               onChange={(val) => setAdjType(val as StockAdjustmentType)}
               options={TYPE_OPTIONS}
             />
-            <SelectField
+            <ItemSearchSelect
               id="adj_item"
               label="الصنف"
-              value={itemId}
-              onChange={setItemId}
-              options={[
-                { value: '', label: 'اختر الصنف...' },
-                ...items.map((i) => ({
-                  value: String(i.id),
-                  label: `${i.name} (${ITEM_SHORT_UNIT_LABELS[i.unit]})`,
-                })),
-              ]}
+              compact={false}
+              selectedId={itemId}
+              initialLabel={selectedItem ? `${selectedItem.name} (${ITEM_SHORT_UNIT_LABELS[selectedItem.unit]})` : ''}
+              disabled={mutation.isPending}
+              error={fieldErrors.item_id}
+              onSelect={(val, item) => {
+                setItemId(val)
+                setSelectedItem(item)
+              }}
             />
-            {itemId ? (() => {
-              const selectedItem = items.find((i) => String(i.id) === itemId)
-              if (!selectedItem) return null
-              return (
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                  الرصيد المسجل حالياً على النظام:{' '}
-                  <strong className="num-ltr text-slate-900">{selectedItem.current_stock}</strong>{' '}
-                  {ITEM_SHORT_UNIT_LABELS[selectedItem.unit]}
-                  {Number(selectedItem.damaged_stock) > 0 ? (
-                    <span className="mr-2 text-amber-800">
-                      (فرز تاني: <strong className="num-ltr">{selectedItem.damaged_stock}</strong>)
-                    </span>
-                  ) : null}
-                </div>
-              )
-            })() : null}
+            {selectedItem ? (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                الرصيد المسجل حالياً على النظام:{' '}
+                <strong className="num-ltr text-slate-900">{selectedItem.current_stock}</strong>{' '}
+                {ITEM_SHORT_UNIT_LABELS[selectedItem.unit]}
+                {Number(selectedItem.damaged_stock) > 0 ? (
+                  <span className="mr-2 text-amber-800">
+                    (فرز تاني: <strong className="num-ltr">{selectedItem.damaged_stock}</strong>)
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <TextInputField
                 id="adj_qty"
@@ -256,6 +281,7 @@ export function StockAdjustmentsSection() {
                 inputMode="decimal"
                 dir="auto"
                 value={quantity}
+                error={fieldErrors.quantity}
                 onChange={setQuantity}
               />
               <TextInputField
@@ -264,6 +290,7 @@ export function StockAdjustmentsSection() {
                 type="date"
                 dir="ltr"
                 value={adjDate}
+                error={fieldErrors.adjustment_date}
                 onChange={setAdjDate}
               />
             </div>
@@ -274,6 +301,7 @@ export function StockAdjustmentsSection() {
                 inputMode="decimal"
                 dir="auto"
                 value={unitCost}
+                error={fieldErrors.unit_cost}
                 onChange={setUnitCost}
                 placeholder="يستخدم السعر الافتراضي للصنف إن تُرك فارغاً"
               />

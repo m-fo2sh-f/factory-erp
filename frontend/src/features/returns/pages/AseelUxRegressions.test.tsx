@@ -142,8 +142,8 @@ describe('Aseel UX & Security Regressions', () => {
     const option = await screen.findByRole('button', { name: /تاجر أول/ })
     fireEvent.mouseDown(option)
 
-    await screen.findByRole('option', { name: /عباية قطعة/ })
-    fireEvent.change(screen.getByLabelText('الموديل #1'), { target: { value: '5' } })
+    fireEvent.focus(screen.getByLabelText('الموديل #1'))
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /عباية قطعة/ }))
     fireEvent.click(screen.getByRole('button', { name: 'بيع وتسعير بالدستة' }))
     fireEvent.change(screen.getByLabelText('الكمية (دستة — مثال 7.5)'), { target: { value: '7.5' } })
 

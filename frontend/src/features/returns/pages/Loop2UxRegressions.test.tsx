@@ -91,8 +91,8 @@ describe('Loop 2 UX & Reliability Regressions', () => {
     wrap(<SalesInvoiceFormModal copyFrom={null} onClose={vi.fn()} onSaved={vi.fn()} />)
     fireEvent.focus(screen.getByLabelText('التاجر'))
     fireEvent.mouseDown(await screen.findByRole('button', { name: /تاجر 1/ }))
-    await screen.findByRole('option', { name: /عباية/ })
-    fireEvent.change(screen.getByLabelText('الموديل #1'), { target: { value: '5' } })
+    fireEvent.focus(screen.getByLabelText('الموديل #1'))
+    fireEvent.mouseDown(await screen.findByRole('button', { name: /عباية/ }))
     fireEvent.change(screen.getByLabelText('الكمية (قطعة)'), { target: { value: '1' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'حفظ فاتورة البيع' }))

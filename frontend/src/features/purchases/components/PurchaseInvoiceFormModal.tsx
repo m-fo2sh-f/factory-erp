@@ -53,17 +53,6 @@ export function PurchaseInvoiceFormModal({
     >
       <form onSubmit={vm.handleSubmit} className="space-y-4">
         {vm.status ? <AlertBanner variant={vm.status.type} message={vm.status.text} /> : null}
-        {vm.isOptionsError ? (
-          <AlertBanner
-            variant="error"
-            message="تعذر تحميل قائمة الموردين أو الأصناف من الكمبيوتر الرئيسي للمصنع."
-          />
-        ) : null}
-        {vm.isLoadingOptions ? (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-600">
-            جاري تحميل الموردين والأصناف...
-          </div>
-        ) : null}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <PartySearchSelect
@@ -72,6 +61,8 @@ export function PurchaseInvoiceFormModal({
             partyType="supplier"
             selectedId={vm.partyId}
             initialLabel={copyFrom?.supplier_name ?? ''}
+            disabled={vm.isSaving}
+            error={vm.fieldErrors.party_id}
             onSelect={(nextId) => vm.handleSelectSupplier(nextId)}
           />
           <TextInputField
@@ -81,6 +72,7 @@ export function PurchaseInvoiceFormModal({
             value={vm.invoiceDate}
             onChange={vm.setInvoiceDate}
             dir="ltr"
+            error={vm.fieldErrors.invoice_date}
           />
           <TextInputField
             id="purchase_supplier_ref"
@@ -89,6 +81,7 @@ export function PurchaseInvoiceFormModal({
             onChange={vm.setSupplierInvoiceRef}
             dir="auto"
             placeholder="مثال: 0000092"
+            error={vm.fieldErrors.supplier_invoice_ref}
           />
         </div>
 
@@ -100,9 +93,10 @@ export function PurchaseInvoiceFormModal({
               key={idx}
               index={idx}
               line={line}
-              items={vm.purchasableItems}
               canRemove={vm.lines.length > 1}
-              onSelectItem={(nextId) => vm.handleSelectItem(idx, nextId)}
+              disabled={vm.isSaving}
+              errors={vm.fieldErrors}
+              onSelectItem={(nextId, item) => vm.handleSelectItem(idx, nextId, item)}
               onChange={(patch) => vm.updateLine(idx, patch)}
               onRemove={() => vm.removeLine(idx)}
             />
@@ -127,6 +121,7 @@ export function PurchaseInvoiceFormModal({
             dir="auto"
             inputMode="decimal"
             placeholder="0"
+            error={vm.fieldErrors.discount}
           />
           <TextInputField
             id="purchase_paid"
@@ -136,6 +131,7 @@ export function PurchaseInvoiceFormModal({
             dir="auto"
             inputMode="decimal"
             placeholder="0"
+            error={vm.fieldErrors.paid_amount}
           />
           {hasPaid ? (
             <SelectField

@@ -22,6 +22,7 @@ final class ListItemsController
 
         $result = $this->action->execute([
             'type' => $validated['type'] ?? null,
+            'exclude_type' => $validated['exclude_type'] ?? null,
             'search' => $validated['search'] ?? null,
             'low_stock' => $request->boolean('low_stock'),
             'active_only' => $request->boolean('active_only'),

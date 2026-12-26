@@ -1,24 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Clock } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
-import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { TextInputField } from '../../../shared/components/FormField'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { formatQtyForUnit } from '../../../shared/utils/dozenDisplay'
-import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
+import { formatMoney } from '../../../shared/utils/formatters'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { ITEM_SHORT_UNIT_LABELS, type ItemUnit } from '../../catalog/types'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
-
-interface TopPartyRow {
-  id: number
-  name: string
-  phone: string | null
-  current_balance: string
-}
+import { DashboardPendingCheques, type DashboardPendingCheque } from '../components/DashboardPendingCheques'
+import { DashboardTopParties, type TopPartyRow } from '../components/DashboardTopParties'
 
 interface AnalyticsSummary {
   from: string
@@ -31,20 +24,8 @@ interface AnalyticsSummary {
   net_profit: string
   receivables: string
   payables: string
-  trader_advances?: string
-  supplier_advances?: string
-  sales_discounts?: string
-  shop_floor_issues_cost?: string
-  stock_shrinkage_cost?: string
   low_stock_items: { id: number; name: string; unit: ItemUnit; current_stock: string; min_stock: string }[]
-  pending_cheques: {
-    id: number
-    party_name: string
-    party_type: 'supplier' | 'trader'
-    amount: string
-    cheque_number: string | null
-    due_date: string | null
-  }[]
+  pending_cheques: DashboardPendingCheque[]
   top_creditors: TopPartyRow[]
   top_debtors: TopPartyRow[]
 }
@@ -80,16 +61,19 @@ export function DashboardPage() {
     enabled: Boolean(factoryKey),
   })
 
+  const refreshAll = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
+      queryClient.invalidateQueries({ queryKey: ['parties', factoryKey] }),
+      queryClient.invalidateQueries({ queryKey: ['payments', factoryKey] }),
+    ])
+
   const clearCheque = useMutation({
     mutationFn: (id: number) => apiClient.post(`/payments/${id}/clear`),
     onSuccess: async () => {
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تأكيد تحصيل الشيك وتحديث الأرصدة' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
-        queryClient.invalidateQueries({ queryKey: ['parties', factoryKey] }),
-        queryClient.invalidateQueries({ queryKey: ['payments', factoryKey] }),
-      ])
+      await refreshAll()
     },
     onError: (err) => {
       setConfirmCheque(null)
@@ -102,11 +86,7 @@ export function DashboardPage() {
     onSuccess: async () => {
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تسجيل ارتداد الشيك' })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
-        queryClient.invalidateQueries({ queryKey: ['parties', factoryKey] }),
-        queryClient.invalidateQueries({ queryKey: ['payments', factoryKey] }),
-      ])
+      await refreshAll()
     },
     onError: (err) => {
       setConfirmCheque(null)
@@ -191,249 +171,81 @@ export function DashboardPage() {
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">صافي المبيعات (بعد المرتجعات)</p>
             <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">صافي المشتريات (بعد المرتجعات)</p>
             <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">المصروفات اليومية والرواتب</p>
             <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">صافي الربح التقديري للفترة</p>
             <p className={`mt-1 text-2xl font-bold ${netProfitNeg ? 'text-red-700' : 'text-emerald-800'}`}>
               {netProfitNeg ? '− ' : ''}
-              <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">لينا بره عند التجار</p>
             <p className="mt-1 text-2xl font-bold text-[#1E3A5F]">
-              <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-600">علينا للموردين</p>
             <p className="mt-1 text-2xl font-bold text-amber-800">
-              <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span>{' '}
-              <span className="text-xs font-medium text-slate-500">جنيه</span>
+              <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <ArrowDownLeft className="h-4 w-4 text-[#1E3A5F]" />
-              <span>أكثر 5 تجار عليهم فلوس لينا</span>
-            </h2>
-            <Link to="/parties" className="text-xs font-semibold text-[#1E3A5F] hover:underline">
-              عرض الكل
-            </Link>
-          </div>
-          {(data?.top_debtors ?? []).length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">لا توجد مديونيات مستحقة عند التجار حالياً.</p>
-          ) : (
-            <div className="mt-3 divide-y divide-slate-100 text-xs">
-              {(data?.top_debtors ?? []).map((trader, idx) => (
-                <div key={trader.id} className="flex items-center justify-between gap-2 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="num-ltr flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-50 text-[11px] font-bold text-[#1E3A5F]">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{trader.name}</p>
-                      {trader.phone ? (
-                        <p className="num-ltr text-right text-[11px] text-slate-500">{trader.phone}</p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-bold text-[#1E3A5F]">
-                    <span className="num-ltr">{formatMoney(trader.current_balance)}</span> جنيه
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <ArrowUpRight className="h-4 w-4 text-amber-700" />
-              <span>أكثر 5 موردين علينا ليهم فلوس</span>
-            </h2>
-            <Link to="/parties" className="text-xs font-semibold text-amber-800 hover:underline">
-              عرض الكل
-            </Link>
-          </div>
-          {(data?.top_creditors ?? []).length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">ممتاز — لا توجد مستحقات معلقة للموردين حالياً.</p>
-          ) : (
-            <div className="mt-3 divide-y divide-slate-100 text-xs">
-              {(data?.top_creditors ?? []).map((supplier, idx) => (
-                <div key={supplier.id} className="flex items-center justify-between gap-2 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="num-ltr flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-50 text-[11px] font-bold text-amber-800">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{supplier.name}</p>
-                      {supplier.phone ? (
-                        <p className="num-ltr text-right text-[11px] text-slate-500">{supplier.phone}</p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-bold text-amber-800">
-                    <span className="num-ltr">{formatMoney(supplier.current_balance)}</span> جنيه
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <AlertTriangle className="h-4 w-4 text-amber-700" />
-            <span>تنبيهات النواقص بالمخزن</span>
-          </h2>
-          {(data?.low_stock_items ?? []).length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">ممتاز — لا توجد أصناف وصلت للحد الأدنى حالياً.</p>
-          ) : (
-            <div className="mt-3 space-y-2 text-xs">
-              {(data?.low_stock_items ?? []).map((item) => (
-                <div key={item.id} className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
-                  <span className="font-semibold">{item.name}</span>
-                  <span>
-                    <strong>
-                      {formatQtyForUnit(item.current_stock, item.unit, ITEM_SHORT_UNIT_LABELS[item.unit])}
-                    </strong>{' '}
-                    / {formatQtyForUnit(item.min_stock, item.unit, ITEM_SHORT_UNIT_LABELS[item.unit])}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Clock className="h-4 w-4 text-[#1E3A5F]" />
-            <span>شيكات آجلة معلقة</span>
-          </h2>
-          {chequeMsg ? <div className="mt-2"><AlertBanner variant={chequeMsg.type} message={chequeMsg.text} /></div> : null}
-          {(data?.pending_cheques ?? []).length === 0 ? (
-            <p className="mt-3 text-xs text-slate-500">لا توجد شيكات آجلة معلقة حالياً.</p>
-          ) : (
-            <div className="mt-3 space-y-2 text-xs">
-              {(data?.pending_cheques ?? []).map((chq) => (
-                <div key={chq.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="font-semibold text-slate-900">{chq.party_name}</p>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          chq.party_type === 'trader'
-                            ? 'bg-sky-100 text-[#1E3A5F]'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {chq.party_type === 'trader' ? 'تاجر (تحصيل لينا)' : 'مورد (سداد علينا)'}
+      {!query.isError && data ? (
+        <>
+          <DashboardTopParties topDebtors={data.top_debtors} topCreditors={data.top_creditors} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <AlertTriangle className="h-4 w-4 text-amber-700" />
+                <span>تنبيهات النواقص بالمخزن</span>
+              </h2>
+              {data.low_stock_items.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500">ممتاز — لا توجد أصناف وصلت للحد الأدنى حالياً.</p>
+              ) : (
+                <div className="mt-3 space-y-2 text-xs">
+                  {data.low_stock_items.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
+                      <span className="font-semibold">{item.name}</span>
+                      <span>
+                        <strong>{formatQtyForUnit(item.current_stock, item.unit, ITEM_SHORT_UNIT_LABELS[item.unit])}</strong> /{' '}
+                        {formatQtyForUnit(item.min_stock, item.unit, ITEM_SHORT_UNIT_LABELS[item.unit])}
                       </span>
                     </div>
-                    <p className="text-slate-600">
-                      <span className="num-ltr font-semibold">{formatMoney(chq.amount)}</span> جنيه
-                      {chq.cheque_number ? (
-                        <>
-                          {' '}• رقم <span className="num-ltr font-medium">{chq.cheque_number}</span>
-                        </>
-                      ) : null}
-                      {chq.due_date ? ` • يستحق ${formatArabicDate(chq.due_date)}` : ''}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {confirmCheque?.kind === 'clear' && confirmCheque.id === chq.id ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={clearCheque.isPending}
-                          onClick={() => clearCheque.mutate(chq.id)}
-                          className="min-h-8 rounded-md bg-emerald-700 px-2.5 font-semibold text-white disabled:opacity-60"
-                        >
-                          تأكيد نهائي
-                        </button>
-                        <button
-                          type="button"
-                          disabled={clearCheque.isPending}
-                          onClick={() => setConfirmCheque(null)}
-                          className="min-h-8 rounded-md border border-slate-300 px-2 font-semibold text-slate-700"
-                        >
-                          تراجع
-                        </button>
-                      </>
-                    ) : confirmCheque?.kind === 'bounce' && confirmCheque.id === chq.id ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={bounceCheque.isPending}
-                          onClick={() => bounceCheque.mutate(chq.id)}
-                          className="min-h-8 rounded-md bg-red-700 px-2.5 font-semibold text-white disabled:opacity-60"
-                        >
-                          تأكيد الارتداد
-                        </button>
-                        <button
-                          type="button"
-                          disabled={bounceCheque.isPending}
-                          onClick={() => setConfirmCheque(null)}
-                          className="min-h-8 rounded-md border border-slate-300 px-2 font-semibold text-slate-700"
-                        >
-                          تراجع
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={clearCheque.isPending || bounceCheque.isPending}
-                          onClick={() => setConfirmCheque({ kind: 'clear', id: chq.id })}
-                          className="min-h-8 rounded-md bg-emerald-700 px-2.5 font-semibold text-white disabled:opacity-60"
-                        >
-                          {chq.party_type === 'trader' ? 'تأكيد التحصيل' : 'تأكيد الصرف'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={clearCheque.isPending || bounceCheque.isPending}
-                          onClick={() => setConfirmCheque({ kind: 'bounce', id: chq.id })}
-                          className="min-h-8 rounded-md border border-red-200 px-2.5 font-semibold text-red-700 disabled:opacity-60"
-                        >
-                          ارتداد
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          )}
-        </div>
-      </div>
+            <DashboardPendingCheques
+              cheques={data.pending_cheques}
+              chequeMsg={chequeMsg}
+              confirmCheque={confirmCheque}
+              isClearing={clearCheque.isPending}
+              isBouncing={bounceCheque.isPending}
+              onSetConfirm={setConfirmCheque}
+              onClear={(id) => clearCheque.mutate(id)}
+              onBounce={(id) => bounceCheque.mutate(id)}
+            />
+          </div>
+        </>
+      ) : null}
     </div>
   )
 }

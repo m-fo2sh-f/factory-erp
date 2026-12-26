@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useDebouncedValue } from '../../../shared/hooks/useDebouncedValue'
+import { normalizeDigitsToAscii } from '../../../shared/utils/validation'
 import { usePartiesQuery } from '../hooks/usePartiesQuery'
 import type { PartyItem, PartyType } from '../types'
 
@@ -11,6 +12,8 @@ interface PartySearchSelectProps {
   selectedId: string
   initialLabel?: string
   placeholder?: string
+  disabled?: boolean
+  error?: string
   onSelect: (partyId: string, party: PartyItem | null) => void
 }
 
@@ -21,6 +24,8 @@ export function PartySearchSelect({
   selectedId,
   initialLabel = '',
   placeholder,
+  disabled = false,
+  error,
   onSelect,
 }: PartySearchSelectProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -28,7 +33,9 @@ export function PartySearchSelect({
   const [queryText, setQueryText] = useState('')
   const [activeIndex, setActiveIndex] = useState(-1)
   const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null)
-  const debouncedSearch = useDebouncedValue(queryText.trim(), 250)
+  const normalizedInput = normalizeDigitsToAscii(queryText.trim())
+  const debouncedSearch = useDebouncedValue(normalizedInput, 250)
+  const isPendingDebounce = normalizedInput !== debouncedSearch
 
   const query = usePartiesQuery({
     type: partyType,
@@ -37,15 +44,15 @@ export function PartySearchSelect({
     per_page: 20,
   })
 
-  const suggestions = useMemo(() => query.data?.data ?? [], [query.data])
+  const suggestions = useMemo(() => (isPendingDebounce ? [] : (query.data?.data ?? [])), [isPendingDebounce, query.data])
 
   const resolvedSelectedName = useMemo(() => {
     if (!selectedId) return ''
     if (chosen && chosen.id === selectedId) return chosen.name
-    const matched = suggestions.find((p) => String(p.id) === selectedId)
+    const matched = (query.data?.data ?? []).find((p) => String(p.id) === selectedId)
     if (matched) return matched.name
     return initialLabel
-  }, [selectedId, chosen, suggestions, initialLabel])
+  }, [selectedId, chosen, query.data, initialLabel])
 
   const displayValue = isOpen ? queryText : resolvedSelectedName
 
@@ -100,10 +107,13 @@ export function PartySearchSelect({
           aria-autocomplete="list"
           aria-controls={`${id}_listbox`}
           aria-activedescendant={safeActiveIndex >= 0 ? `${id}_opt_${safeActiveIndex}` : undefined}
+          aria-invalid={error ? 'true' : undefined}
           autoComplete="off"
+          disabled={disabled}
           value={displayValue}
           placeholder={placeholder ?? defaultPlaceholder}
           onFocus={() => {
+            if (disabled) return
             setQueryText(resolvedSelectedName)
             setIsOpen(true)
             setActiveIndex(suggestions.length > 0 ? 0 : -1)
@@ -132,23 +142,28 @@ export function PartySearchSelect({
               if (suggestions.length > 0) {
                 setActiveIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1))
               }
-            } else if (e.key === 'Enter' && isOpen && suggestions.length > 0) {
+            } else if (e.key === 'Enter' && isOpen && !isPendingDebounce && !query.isFetching && suggestions.length > 0) {
               const target = suggestions[safeActiveIndex >= 0 ? safeActiveIndex : 0]
               if (target) {
                 e.preventDefault()
                 handleChoose(target)
               }
-            } else if (e.key === 'Escape') {
+            } else if (e.key === 'Escape' && isOpen) {
+              e.stopPropagation()
               setIsOpen(false)
               setQueryText('')
               setActiveIndex(-1)
             }
           }}
-          className={`min-h-11 w-full rounded-lg border bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#1E3A5F] focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]/15 ${
-            selectedId ? 'border-[#1E3A5F]/60 font-semibold' : 'border-slate-300'
+          className={`min-h-11 w-full rounded-lg border bg-white py-2.5 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:bg-slate-100 disabled:text-slate-500 ${
+            error
+              ? 'border-red-400 focus:border-red-600 focus:ring-red-200'
+              : selectedId
+                ? 'border-[#1E3A5F]/60 font-semibold focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15'
+                : 'border-slate-300 focus:border-[#1E3A5F] focus:ring-[#1E3A5F]/15'
           }`}
         />
-        {displayValue || selectedId ? (
+        {(displayValue || selectedId) && !disabled ? (
           <button
             type="button"
             aria-label="مسح الاختيار"
@@ -163,13 +178,21 @@ export function PartySearchSelect({
         ) : null}
       </div>
 
-      {isOpen ? (
+      {error ? (
+        <p role="alert" className="text-[11px] font-semibold text-red-700">
+          {error}
+        </p>
+      ) : null}
+
+      {isOpen && !disabled ? (
         <ul
           id={`${id}_listbox`}
           role="listbox"
           className="absolute top-full right-0 z-40 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
         >
-          {query.isFetching && suggestions.length === 0 ? (
+          {query.isError ? (
+            <li className="px-3 py-2.5 text-center text-xs text-red-700">تعذر تحميل الأسماء — حاول مرة أخرى</li>
+          ) : isPendingDebounce || (query.isFetching && suggestions.length === 0) ? (
             <li className="px-3 py-2.5 text-center text-xs text-slate-500">جاري البحث...</li>
           ) : suggestions.length === 0 ? (
             <li className="px-3 py-2.5 text-center text-xs text-slate-500">
