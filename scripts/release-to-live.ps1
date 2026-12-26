@@ -299,7 +299,8 @@ try {
     foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "backend\public", "frontend-dist", "deploy")) {
         $src = Join-Path $StageDir $sub
         if (Test-Path $src) {
-            Invoke-RobocopyChecked $src (Join-Path $LiveRoot $sub)
+            $extra = if ($sub -eq "backend\bootstrap") { @("/XD", "cache") } else { @() }
+            Invoke-RobocopyChecked $src (Join-Path $LiveRoot $sub) $extra
             if ($SimulateFailStage -eq "sync" -and $sub -eq "frontend-dist") {
                 throw "Simulated mid-sync failure after partial live copy!"
             }
@@ -321,6 +322,8 @@ try {
 
     # 7. Migrations + cache clear + start services
     Write-Host "7/8 تطبيق Migrations وتنظيف الكاش وتشغيل الخدمات..."
+    $bootstrapCache = Join-Path $LiveRoot "backend\bootstrap\cache"
+    if (-not (Test-Path $bootstrapCache)) { New-Item -ItemType Directory -Force -Path $bootstrapCache | Out-Null }
     $artisan = Join-Path $LiveRoot "backend\artisan"
     if (Test-Path $artisan) {
         $phpExe = Find-PhpExe
