@@ -108,13 +108,14 @@ export function PartySearchSelect({
           aria-controls={`${id}_listbox`}
           aria-activedescendant={safeActiveIndex >= 0 ? `${id}_opt_${safeActiveIndex}` : undefined}
           aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? `${id}_error` : undefined}
           autoComplete="off"
           disabled={disabled}
           value={displayValue}
-          placeholder={placeholder ?? defaultPlaceholder}
+          placeholder={resolvedSelectedName || placeholder || defaultPlaceholder}
           onFocus={() => {
             if (disabled) return
-            setQueryText(resolvedSelectedName)
+            setQueryText('')
             setIsOpen(true)
             setActiveIndex(suggestions.length > 0 ? 0 : -1)
           }}
@@ -179,7 +180,7 @@ export function PartySearchSelect({
       </div>
 
       {error ? (
-        <p role="alert" className="text-[11px] font-semibold text-red-700">
+        <p id={`${id}_error`} role="alert" className="text-[11px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}
@@ -209,6 +210,7 @@ export function PartySearchSelect({
                     onMouseEnter={() => setActiveIndex(idx)}
                     onMouseDown={(e) => {
                       e.preventDefault()
+                      if (isPendingDebounce || query.isFetching) return
                       handleChoose(party)
                     }}
                     className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-right text-sm transition-colors hover:bg-slate-50 ${

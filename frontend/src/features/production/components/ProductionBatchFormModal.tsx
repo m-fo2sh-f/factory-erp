@@ -72,7 +72,7 @@ export function ProductionBatchFormModal({ onClose, onSaved }: ProductionBatchFo
       const sig = JSON.stringify(payload)
       const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
       submitKeyRef.current = { sig, key }
-      return createProductionBatchRequest(payload)
+      return createProductionBatchRequest(payload, key)
     },
     onSuccess: async (saved) => {
       submitKeyRef.current = null

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
 import { useState } from 'react'
-import { apiClient, extractApiErrorMessage } from '../../../shared/api/client'
+import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { TextInputField } from '../../../shared/components/FormField'
 import { PageHeader } from '../../../shared/components/PageHeader'
@@ -69,7 +69,10 @@ export function DashboardPage() {
     ])
 
   const clearCheque = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/payments/${id}/clear`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/payments/${id}/clear`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تأكيد تحصيل الشيك وتحديث الأرصدة' })
@@ -82,7 +85,10 @@ export function DashboardPage() {
   })
 
   const bounceCheque = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/payments/${id}/bounce`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/payments/${id}/bounce`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmCheque(null)
       setChequeMsg({ type: 'success', text: 'تم تسجيل ارتداد الشيك' })

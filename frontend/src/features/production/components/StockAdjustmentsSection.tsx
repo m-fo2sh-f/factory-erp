@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { createIdempotencyKey, extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
@@ -44,6 +44,7 @@ export function StockAdjustmentsSection() {
   const [notes, setNotes] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['stock-adjustments', factoryKey, page],
@@ -52,16 +53,22 @@ export function StockAdjustmentsSection() {
   })
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createStockAdjustmentRequest({
+    mutationFn: () => {
+      const payload = {
         item_id: Number(itemId),
         adjustment_type: adjType,
         quantity: quantity.trim(),
         unit_cost: unitCost.trim() || null,
         adjustment_date: adjDate,
         notes: notes.trim() || null,
-      }),
+      }
+      const sig = JSON.stringify(payload)
+      const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key }
+      return createStockAdjustmentRequest(payload, key)
+    },
     onSuccess: async (saved) => {
+      submitKeyRef.current = null
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['stock-adjustments', factoryKey] }),
         queryClient.invalidateQueries({ queryKey: ['items', factoryKey] }),
@@ -72,6 +79,8 @@ export function StockAdjustmentsSection() {
       setBanner(`تم تسجيل حركة التسوية ${saved.adjustment_number} بنجاح`)
     },
     onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
       const extracted = extractApiFieldErrors(err)
       setFieldErrors(extracted)
       focusFirstFieldError(extracted, (k) => {
@@ -86,7 +95,7 @@ export function StockAdjustmentsSection() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelStockAdjustmentRequest(id),
+    mutationFn: (id: number) => cancelStockAdjustmentRequest(id, createIdempotencyKey()),
     onSuccess: async (cancelled) => {
       setConfirmCancelId(null)
       setErrorBanner(null)
@@ -153,7 +162,14 @@ export function StockAdjustmentsSection() {
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
       {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
-      {listQuery.isLoading ? (
+      {listQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+          <span>تعذر تحميل سجل التسويات — تحقق من الاتصال بالخادم.</span>
+          <button type="button" onClick={() => void listQuery.refetch()} className="rounded border border-red-300 bg-white px-3 py-1 font-semibold text-red-800">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : listQuery.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           جاري تحميل سجل التسويات...
         </div>

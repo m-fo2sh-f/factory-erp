@@ -1,4 +1,5 @@
-﻿# Al-Tantawy Factory ERP — Strict Health, Version Match, Backup, Photos, Restore Drill & Active Alert Monitor
+﻿# Al-Tantawy Factory ERP — Strict Health, Version Match, Backup, Encrypted Photos, Restore Drill & Active Alert Monitor
+# Never crashes on corrupted JSON; treats missing alert channel as a failure in production!
 param(
     [string]$BackupRoot           = "C:\TantawiBackups",
     [string]$LiveRoot             = "C:\tantawi",
@@ -7,7 +8,8 @@ param(
     [string[]]$HealthUrls         = @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories"),
     [int]$MinFreeDiskGB           = 10,
     [int]$MaxBackupAgeHours       = 26,
-    [int]$MaxRestoreDrillAgeDays  = 14
+    [int]$MaxRestoreDrillAgeDays  = 14,
+    [switch]$AllowNoAlertChannelForDev
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,7 +18,7 @@ $TelegramToken   = ""
 $TelegramChatId  = ""
 $AlertWebhookUrl = ""
 if (Test-Path $ConfigFile) {
-    . $ConfigFile
+    try { . $ConfigFile } catch { }
 }
 
 $AlertFile = Join-Path $BackupRoot "HEALTH_ALERT.txt"
@@ -67,7 +69,7 @@ if (-not (Test-Path $releaseFile)) {
             $issues += "ملف VERSION مفقود في $LiveRoot."
         }
     } catch {
-        $issues += "ملف RELEASE.json تالف أو غير قابل للقراءة."
+        $issues += "ملف RELEASE.json تالف أو JSON غير صالح."
     }
 }
 
@@ -80,42 +82,57 @@ if ($drive) {
     }
 }
 
-# 6. Backup freshness, encryption, integrity, encrypted photos, password policy, AND verified remote flags
+# 6. Backup status (resilient to corrupted JSON!)
 $statusFile = Join-Path $BackupRoot "backup-status.json"
 if (-not (Test-Path $statusFile)) {
     $issues += "ملف حالة النسخ الاحتياطي backup-status.json غير موجود."
 } else {
-    $st = Get-Content -Path $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $st.overall_ok) { $issues += "آخر عملية نسخ احتياطي غير مكتملة أو لم تجتز السياسة (راجع BACKUP_ALERT.txt)." }
-    if (-not $st.encrypted_ok) { $issues += "آخر نسخة داتابيز غير مشفّرة." }
-    if (-not $st.integrity_ok) { $issues += "آخر نسخة داتابيز لم تجتز اختبار السلامة (7z t)." }
-    if (-not $st.photos_encrypted_ok -or -not $st.photos_integrity_ok) {
-        $issues += "أرشيف الصور المشفر غير مكتمل أو لم يجتز اختبار السلامة (7z t)."
-    }
-    if (-not $st.password_policy_ok) { $issues += "كلمة مرور تشفير الباك أب أقل من 12 حرفاً — يلزم تدويرها." }
-    if ($st.rclone_configured -and (-not $st.rclone_db_ok -or -not $st.rclone_db_verified -or -not $st.rclone_photos_ok -or -not $st.rclone_photos_verified)) {
-        $issues += "آخر رفع سحابي على Google Drive غير مكتمل أو لم يجتز تحقق الحجم/MD5."
-    }
-    $ageHours = ((Get-Date) - [DateTime]::Parse($st.timestamp)).TotalHours
-    if ($ageHours -gt $MaxBackupAgeHours) {
-        $issues += ("آخر نسخة احتياطية قديمة ({0:N1} ساعة > {1} ساعة)." -f $ageHours, $MaxBackupAgeHours)
+    try {
+        $st = Get-Content -Path $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $st.overall_ok) { $issues += "آخر عملية نسخ احتياطي غير مكتملة أو لم تجتز السياسة (راجع BACKUP_ALERT.txt)." }
+        if (-not $st.encrypted_ok) { $issues += "آخر نسخة داتابيز غير مشفّرة." }
+        if (-not $st.integrity_ok) { $issues += "آخر نسخة داتابيز لم تجتز اختبار السلامة (7z t)." }
+        if (-not $st.photos_encrypted_ok -or -not $st.photos_integrity_ok) {
+            $issues += "أرشيف الصور المشفر غير مكتمل أو لم يجتز اختبار السلامة (7z t)."
+        }
+        if (-not $st.password_policy_ok) { $issues += "كلمة مرور تشفير الباك أب أقل من 12 حرفاً — يلزم تدويرها." }
+        if ($st.rclone_configured -and (-not $st.rclone_db_ok -or -not $st.rclone_db_verified -or -not $st.rclone_photos_ok -or -not $st.rclone_photos_verified)) {
+            $issues += "آخر رفع سحابي على Google Drive غير مكتمل أو لم يجتز تحقق الحجم/MD5."
+        }
+        $ageHours = ((Get-Date) - [DateTime]::Parse([string]$st.timestamp)).TotalHours
+        if ($ageHours -gt $MaxBackupAgeHours) {
+            $issues += ("آخر نسخة احتياطية قديمة ({0:N1} ساعة > {1} ساعة)." -f $ageHours, $MaxBackupAgeHours)
+        }
+    } catch {
+        $issues += "ملف backup-status.json تالف أو JSON غير صالح."
     }
 }
 
-# 7. Periodic restore drill freshness
+# 7. Periodic restore drill freshness (resilient to corrupted JSON!)
 $drillFile = Join-Path $BackupRoot "restore-drill-status.json"
 if (-not (Test-Path $drillFile)) {
     $issues += "لا يوجد سجل اختبار استرجاع دوري (restore-drill-status.json مفقود)."
 } else {
-    $dr = Get-Content -Path $drillFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    if (-not $dr.all_ok) {
-        $issues += "آخر اختبار استرجاع دوري فاشل."
-    } else {
-        $drillAgeDays = ((Get-Date) - [DateTime]::Parse($dr.timestamp)).TotalDays
-        if ($drillAgeDays -gt $MaxRestoreDrillAgeDays) {
-            $issues += ("آخر اختبار استرجاع دوري قديم ({0:N1} يوم > {1} يوم)." -f $drillAgeDays, $MaxRestoreDrillAgeDays)
+    try {
+        $dr = Get-Content -Path $drillFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $dr.all_ok) {
+            $issues += "آخر اختبار استرجاع دوري فاشل."
+        } else {
+            $drillAgeDays = ((Get-Date) - [DateTime]::Parse([string]$dr.timestamp)).TotalDays
+            if ($drillAgeDays -gt $MaxRestoreDrillAgeDays) {
+                $issues += ("آخر اختبار استرجاع دوري قديم ({0:N1} يوم > {1} يوم)." -f $drillAgeDays, $MaxRestoreDrillAgeDays)
+            }
         }
+    } catch {
+        $issues += "ملف restore-drill-status.json تالف أو JSON غير صالح."
     }
+}
+
+# 8. Active alert channel requirement in production
+$hasTelegram = ($TelegramToken -ne "" -and $TelegramChatId -ne "")
+$hasWebhook  = ($AlertWebhookUrl -ne "")
+if (-not $hasTelegram -and -not $hasWebhook -and -not $AllowNoAlertChannelForDev) {
+    $issues += "لا توجد قناة تنبيه نشطة مضبوطة (Telegram أو AlertWebhookUrl) — المراقبة المحلية وحدها غير كافية في الإنتاج."
 }
 
 if ($issues.Count -gt 0) {
@@ -127,9 +144,8 @@ if ($issues.Count -gt 0) {
     $alertText = $lines -join "`n"
     New-Item -ItemType Directory -Force -Path $BackupRoot | Out-Null
 
-    # Active alert delivery via configured Telegram and/or Webhook channels
     $deliveryNotes = @()
-    if ($TelegramToken -ne "" -and $TelegramChatId -ne "") {
+    if ($hasTelegram) {
         try {
             $tgUri = "https://api.telegram.org/bot$TelegramToken/sendMessage"
             Invoke-RestMethod -Method Post -Uri $tgUri -Body @{ chat_id = $TelegramChatId; text = $alertText } -TimeoutSec 10 | Out-Null
@@ -138,7 +154,7 @@ if ($issues.Count -gt 0) {
             $deliveryNotes += "telegram=failed:$($_.Exception.Message)"
         }
     }
-    if ($AlertWebhookUrl -ne "") {
+    if ($hasWebhook) {
         try {
             $body = @{ text = $alertText; source = "tantawi-monitor"; issues = $issues } | ConvertTo-Json -Depth 3
             Invoke-RestMethod -Method Post -Uri $AlertWebhookUrl -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 10 | Out-Null
@@ -157,5 +173,5 @@ if ($issues.Count -gt 0) {
 }
 
 if (Test-Path $AlertFile) { Remove-Item -Path $AlertFile -Force -ErrorAction SilentlyContinue }
-Write-Host "HEALTH_OK: Services, HTTP, RELEASE.json==VERSION, Disk, Backup, Encrypted Photos, Remote Verify, and Restore Drill all healthy." -ForegroundColor Green
+Write-Host "HEALTH_OK: Services, HTTP, RELEASE.json==VERSION, Disk, Backup, Encrypted Photos, Remote Verify, Restore Drill, and Alert Channel all healthy." -ForegroundColor Green
 exit 0

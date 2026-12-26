@@ -262,13 +262,13 @@ describe('PurchasesSection', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'التفاصيل' })[0])
     expect(screen.getByText(/إجمالي حساب المورد بعد الفاتورة/)).toBeInTheDocument()
-    expect(screen.getByText('130,880.00')).toBeInTheDocument()
+    expect(screen.getAllByText('130,880.00').length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'إلغاء الفاتورة' }))
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إلغاء الفاتورة' }))
 
     await waitFor(() => {
-      expect(purchasesApi.cancelPurchaseInvoiceRequest).toHaveBeenCalledWith(1)
+      expect(purchasesApi.cancelPurchaseInvoiceRequest).toHaveBeenCalledWith(1, expect.any(String))
       expect(screen.queryByRole('button', { name: 'تأكيد إلغاء الفاتورة' })).not.toBeInTheDocument()
     })
 

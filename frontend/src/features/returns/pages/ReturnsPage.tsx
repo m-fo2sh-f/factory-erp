@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { Plus, Printer } from 'lucide-react'
 import { useState } from 'react'
 import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { PaginatedEnvelope } from '../../../shared/api/types'
@@ -11,6 +11,7 @@ import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/
 import { useAuth } from '../../auth/hooks/useAuth'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { ReturnFormModal } from '../components/ReturnFormModal'
+import { ReturnPrintView } from '../components/ReturnPrintView'
 import type { ReturnDoc, ReturnType } from '../types'
 
 export function ReturnsPage() {
@@ -21,6 +22,7 @@ export function ReturnsPage() {
   const [banner, setBanner] = useState<string | null>(null)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
+  const [printingDoc, setPrintingDoc] = useState<ReturnDoc | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['returns', factoryKey, tab],
@@ -59,7 +61,9 @@ export function ReturnsPage() {
   const docs = listQuery.data?.data ?? []
 
   return (
-    <div className="space-y-5">
+    <>
+      {printingDoc ? <ReturnPrintView doc={printingDoc} /> : null}
+      <div className="print-hidden space-y-5">
       <PageHeader
         title="المرتجعات والتوالف"
         description="مرتجعات التجار والموردين مرتبطة بالفاتورة والدفعة الأصلية لضمان دقة التكلفة والربح."
@@ -92,7 +96,14 @@ export function ReturnsPage() {
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
       {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
-      {listQuery.isLoading ? (
+      {listQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+          <span>تعذر تحميل فواتير المرتجعات — تحقق من الاتصال بالخادم.</span>
+          <button type="button" onClick={() => void listQuery.refetch()} className="rounded border border-red-300 bg-white px-3 py-1 font-semibold text-red-800">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : listQuery.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           جاري تحميل المرتجعات...
         </div>
@@ -135,6 +146,17 @@ export function ReturnsPage() {
                       </p>
                     ) : null}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintingDoc(doc)
+                      window.setTimeout(() => window.print(), 50)
+                    }}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>طباعة</span>
+                  </button>
                   {doc.status === 'posted' ? (
                     confirmCancelId === doc.id ? (
                       <div className="flex gap-1.5">
@@ -195,6 +217,7 @@ export function ReturnsPage() {
           }}
         />
       ) : null}
-    </div>
+      </div>
+    </>
   )
 }

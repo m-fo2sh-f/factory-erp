@@ -9,6 +9,7 @@ import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { getPartyBalanceDisplay } from '../../parties/utils/balanceDisplay'
 import type { FactorySettings } from '../../settings/types'
 import type { SalesInvoice } from '../types'
+import { SalesInvoicePrintView } from './SalesInvoicePrintView'
 import { formatDozenPiecesLabel } from '../utils/dozenPieces'
 
 interface SalesInvoiceDetailModalProps {
@@ -43,29 +44,8 @@ export function SalesInvoiceDetailModal({
       hideHeaderOnPrint
       onClose={onClose}
     >
-      <div className="space-y-4">
-        {/* Standalone A4 Print Letterhead */}
-        <div className="print-only mb-3 flex items-start justify-between border-b-2 border-slate-900 pb-2 text-black" dir="rtl">
-          <div>
-            <h1 className="text-base font-bold">{settings?.factory_name || 'مصنع الطنطاوي'}</h1>
-            {settings?.subtitle ? <p className="text-[10px] text-slate-700">{settings.subtitle}</p> : null}
-            {settings?.phones || settings?.address ? (
-              <p className="mt-0.5 text-[9px] text-slate-600">
-                {[settings?.address, settings?.phones].filter(Boolean).join(' • ')}
-              </p>
-            ) : null}
-          </div>
-          <div className="text-left">
-            <p className="text-sm font-bold">فاتورة بيع رقم {invoice.invoice_number}</p>
-            <p className="text-[10px]">التاجر: {invoice.trader_name}</p>
-            <p className="num-ltr text-[10px]">التاريخ: {formatArabicDate(invoice.invoice_date)}</p>
-            {invoice.packages_count ? (
-              <p className="text-[10px]">
-                عدد الطرود: <span className="num-ltr font-bold">{invoice.packages_count}</span>
-              </p>
-            ) : null}
-          </div>
-        </div>
+      <SalesInvoicePrintView invoice={invoice} settings={settings} />
+      <div className="print-hidden space-y-4">
 
         {cancelError ? <AlertBanner variant="error" message={cancelError} /> : null}
 

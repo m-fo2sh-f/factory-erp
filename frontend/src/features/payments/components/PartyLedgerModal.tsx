@@ -146,7 +146,10 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   })
 
   const clearCheque = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/payments/${id}/clear`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/payments/${id}/clear`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmAction(null)
       await refresh()
@@ -159,7 +162,10 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   })
 
   const bounceCheque = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/payments/${id}/bounce`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/payments/${id}/bounce`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmAction(null)
       await refresh()
@@ -172,7 +178,10 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
   })
 
   const cancelPayment = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/payments/${id}/cancel`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/payments/${id}/cancel`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmAction(null)
       await refresh()
@@ -292,6 +301,15 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
           isSaving={createPay.isPending}
           onSubmit={handleSubmit}
         />
+
+        {chequesQuery.isError ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+            <span>تعذر تحميل الشيكات الآجلة المعلقة.</span>
+            <button type="button" onClick={() => void chequesQuery.refetch()} className="rounded border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-800">
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : null}
 
         <PendingChequesCard
           cheques={chequesQuery.data ?? []}

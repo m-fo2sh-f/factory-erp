@@ -1,10 +1,14 @@
 import { Trash2 } from 'lucide-react'
-import type { PackagingRow, PackagingSupplyOption } from '../hooks/usePackagingDefaultsForm'
+import { TextInputField } from '../../../shared/components/FormField'
+import type { PackagingRow } from '../hooks/usePackagingDefaultsForm'
+import { ITEM_SHORT_UNIT_LABELS } from '../types'
+import { ItemSearchSelect } from './ItemSearchSelect'
 
 interface PackagingRowEditorProps {
   index: number
   row: PackagingRow
-  options: PackagingSupplyOption[]
+  disabled?: boolean
+  errors: Record<string, string>
   onChange: (patch: Partial<PackagingRow>) => void
   onRemove: () => void
 }
@@ -12,7 +16,8 @@ interface PackagingRowEditorProps {
 export function PackagingRowEditor({
   index,
   row,
-  options,
+  disabled = false,
+  errors,
   onChange,
   onRemove,
 }: PackagingRowEditorProps) {
@@ -20,48 +25,47 @@ export function PackagingRowEditor({
   const qtyId = `packaging_qty_${index}`
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-end">
-      <div className="flex-1 space-y-1">
-        <label htmlFor={selectId} className="block text-xs font-semibold text-slate-700">
-          صنف التغليف / المستلزم
-        </label>
-        <select
+    <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-start">
+      <div className="flex-1">
+        <ItemSearchSelect
           id={selectId}
-          aria-label={`صنف التغليف ${index + 1}`}
-          value={row.supply_item_id}
-          onChange={(e) => onChange({ supply_item_id: e.target.value })}
-          className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none focus:border-[#1E3A5F]"
-        >
-          <option value="">اختر الصنف...</option>
-          {options.map((opt) => (
-            <option key={opt.id} value={opt.id}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
+          label="صنف التغليف / المستلزم"
+          ariaLabel={`صنف التغليف ${index + 1}`}
+          itemType="supply"
+          selectedId={row.supply_item_id}
+          initialLabel={row.supply_item_label}
+          placeholder="ابحث باسم الكيس أو البوستر..."
+          disabled={disabled}
+          error={errors[`items.${index}.supply_item_id`]}
+          onSelect={(id, item) =>
+            onChange({
+              supply_item_id: id,
+              supply_item_label: item ? `${item.name} (${ITEM_SHORT_UNIT_LABELS[item.unit]})` : '',
+            })
+          }
+        />
       </div>
 
-      <div className="w-full space-y-1 sm:w-32">
-        <label htmlFor={qtyId} className="block text-xs font-semibold text-slate-700">
-          الكمية للقطعة
-        </label>
-        <input
+      <div className="w-full sm:w-32">
+        <TextInputField
           id={qtyId}
-          type="text"
+          label="الكمية للقطعة"
+          ariaLabel={`الكمية للقطعة ${index + 1}`}
+          compact
           dir="auto"
           inputMode="decimal"
-          aria-label={`الكمية للقطعة ${index + 1}`}
           value={row.qty_per_piece}
-          onChange={(e) => onChange({ qty_per_piece: e.target.value })}
-          className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-right text-sm outline-none focus:border-[#1E3A5F]"
+          error={errors[`items.${index}.qty_per_piece`]}
+          onChange={(val) => onChange({ qty_per_piece: val })}
         />
       </div>
 
       <button
         type="button"
+        disabled={disabled}
         aria-label="حذف السطر"
         onClick={onRemove}
-        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+        className="mt-5 flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
       >
         <Trash2 className="h-4 w-4" />
       </button>

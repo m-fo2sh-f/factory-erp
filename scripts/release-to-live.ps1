@@ -90,11 +90,17 @@ function Assert-Health {
 }
 
 function Restore-FullSnapshot([string]$SnapshotDir) {
-    Write-Host "جاري التراجع الكامل (كود + VERSION + RELEASE.json) من: $SnapshotDir ..." -ForegroundColor Yellow
-    foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "frontend-dist", "deploy")) {
+    Write-Host "جاري التراجع الكامل (كود + public + artisan + composer + VERSION + RELEASE.json) من: $SnapshotDir ..." -ForegroundColor Yellow
+    foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "backend\public", "frontend-dist", "deploy")) {
         $src = Join-Path $SnapshotDir $sub
         if (Test-Path $src) {
             Invoke-RobocopyChecked $src (Join-Path $LiveRoot $sub)
+        }
+    }
+    foreach ($bf in @("artisan", "composer.json", "composer.lock")) {
+        $srcFile = Join-Path $SnapshotDir "backend\$bf"
+        if (Test-Path $srcFile) {
+            Copy-Item -Path $srcFile -Destination (Join-Path $LiveRoot "backend\$bf") -Force
         }
     }
     $rbScripts = Join-Path $SnapshotDir "scripts"
@@ -104,6 +110,12 @@ function Restore-FullSnapshot([string]$SnapshotDir) {
     $rbMetaFile = Join-Path $SnapshotDir "SNAPSHOT_META.json"
     if (Test-Path $rbMetaFile) {
         $meta = Get-Content -Path $rbMetaFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($meta.created_dirs) {
+            foreach ($dirRel in $meta.created_dirs) {
+                $fullDir = Join-Path $LiveRoot $dirRel
+                if (Test-Path $fullDir) { Remove-Item -Path $fullDir -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        }
         if ($meta.had_version -and (Test-Path (Join-Path $SnapshotDir "VERSION"))) {
             Copy-Item -Path (Join-Path $SnapshotDir "VERSION") -Destination (Join-Path $LiveRoot "VERSION") -Force
         } elseif (-not $meta.had_version -and (Test-Path (Join-Path $LiveRoot "VERSION"))) {
@@ -146,6 +158,7 @@ $MaintenanceFlag = Join-Path $LiveRoot "MAINTENANCE.flag"
 $syncStarted = $false
 $migrationStarted = $false
 $preBackupArchive = $null
+$stopAttempted = $false
 $servicesStopped = $false
 
 Write-Host "=== إطلاق ذري لإصدار Tantawi ERP v$Version إلى $LiveRoot ===" -ForegroundColor Cyan
@@ -183,10 +196,20 @@ if (-not $SkipBackup) {
 # 2. Save FULL rollback snapshot (including VERSION, RELEASE.json & metadata)
 Write-Host "2/8 حفظ نقطة رجوع كاملة في $RollbackDir ..."
 New-Item -ItemType Directory -Force -Path $RollbackDir | Out-Null
-foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "frontend-dist", "deploy")) {
+$createdDirs = @()
+foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "backend\public", "frontend-dist", "deploy")) {
     $src = Join-Path $LiveRoot $sub
     if (Test-Path $src) {
         Invoke-RobocopyChecked $src (Join-Path $RollbackDir $sub)
+    } else {
+        $createdDirs += $sub
+    }
+}
+foreach ($bf in @("artisan", "composer.json", "composer.lock")) {
+    $srcFile = Join-Path $LiveRoot "backend\$bf"
+    if (Test-Path $srcFile) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $RollbackDir "backend") | Out-Null
+        Copy-Item -Path $srcFile -Destination (Join-Path $RollbackDir "backend\$bf") -Force
     }
 }
 if (Test-Path (Join-Path $LiveRoot "scripts")) {
@@ -200,6 +223,7 @@ if ($hadReleaseJson) { Copy-Item -Path $ReleaseFile -Destination (Join-Path $Rol
     captured_at        = (Get-Date).ToString("o")
     had_version        = $hadVersion
     had_release_json   = $hadReleaseJson
+    created_dirs       = $createdDirs
     pre_backup_archive = $preBackupArchive
 } | ConvertTo-Json | Set-Content -Path (Join-Path $RollbackDir "SNAPSHOT_META.json") -Encoding UTF8
 
@@ -218,9 +242,16 @@ if (-not $SkipBuild) {
 # 4. Stage ALL release artifacts & verify SHA-256 manifest BEFORE touching live or stopping services!
 Write-Host "4/8 تجهيز منطقة Staging والتحقق من بصمات SHA-256..."
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
-foreach ($sub in @("app", "routes", "config", "database", "bootstrap")) {
+foreach ($sub in @("app", "routes", "config", "database", "bootstrap", "public")) {
     $src = Join-Path $RepoRoot "backend\$sub"
     if (Test-Path $src) { Invoke-RobocopyChecked $src (Join-Path $StageDir "backend\$sub") @("/XD", "cache") }
+}
+foreach ($bf in @("artisan", "composer.json", "composer.lock")) {
+    $srcFile = Join-Path $RepoRoot "backend\$bf"
+    if (Test-Path $srcFile) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "backend") | Out-Null
+        Copy-Item -Path $srcFile -Destination (Join-Path $StageDir "backend\$bf") -Force
+    }
 }
 if (Test-Path (Join-Path $RepoRoot "VERSION")) {
     Copy-Item -Path (Join-Path $RepoRoot "VERSION") -Destination (Join-Path $StageDir "VERSION") -Force
@@ -234,7 +265,22 @@ if (Test-Path (Join-Path $RepoRoot "deploy")) {
 if (Test-Path (Join-Path $RepoRoot "scripts")) {
     Invoke-RobocopyChecked (Join-Path $RepoRoot "scripts") (Join-Path $StageDir "scripts") @("/XF", "backup-config.ps1", "enable-remote-ready.ps1")
 }
-$stageManifest = Get-DirectoryManifest $StageDir
+    # Require ALL mandatory release artifacts in staging (fail-closed if frontend/dist or backend missing!)
+    $requiredStagePaths = @(
+        "backend\app",
+        "backend\routes",
+        "backend\config",
+        "backend\database",
+        "backend\bootstrap",
+        "frontend-dist\index.html",
+        "VERSION"
+    )
+    foreach ($reqPath in $requiredStagePaths) {
+        if (-not (Test-Path (Join-Path $StageDir $reqPath))) {
+            throw "Staging ناقص — ملف أو مجلد إلزامي مفقود: $reqPath (تم إلغاء النشر قبل لمس الإنتاج)"
+        }
+    }
+    $stageManifest = Get-DirectoryManifest $StageDir
 $stageManifest | ConvertTo-Json | Set-Content -Path (Join-Path $StageDir "STAGING_MANIFEST.json") -Encoding UTF8
 Assert-ManifestMatch $StageDir $stageManifest "staging"
 Write-Host "Staging verified ($($stageManifest.Count) files hashed)." -ForegroundColor Green
@@ -243,19 +289,26 @@ try {
     # 5. Enter maintenance window & stop services BEFORE swapping a single live file
     Write-Host "5/8 فتح نافذة صيانة وإيقاف الخدمات مؤقتاً..."
     "Deploying v$Version at $(Get-Date -Format o)" | Set-Content -Path $MaintenanceFlag -Encoding UTF8
+    $stopAttempted = $true
     Stop-TantawiServices
     $servicesStopped = $true
 
     # 6. Swap verified staging files into live (set $syncStarted BEFORE first copy!)
     Write-Host "6/8 تبديل الملفات من Staging إلى $LiveRoot والتحقق من البصمات..."
     $syncStarted = $true
-    foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "frontend-dist", "deploy")) {
+    foreach ($sub in @("backend\app", "backend\routes", "backend\config", "backend\database", "backend\bootstrap", "backend\public", "frontend-dist", "deploy")) {
         $src = Join-Path $StageDir $sub
         if (Test-Path $src) {
             Invoke-RobocopyChecked $src (Join-Path $LiveRoot $sub)
             if ($SimulateFailStage -eq "sync" -and $sub -eq "frontend-dist") {
                 throw "Simulated mid-sync failure after partial live copy!"
             }
+        }
+    }
+    foreach ($bf in @("artisan", "composer.json", "composer.lock")) {
+        $srcFile = Join-Path $StageDir "backend\$bf"
+        if (Test-Path $srcFile) {
+            Copy-Item -Path $srcFile -Destination (Join-Path $LiveRoot "backend\$bf") -Force
         }
     }
     if (Test-Path (Join-Path $StageDir "scripts")) {
@@ -339,6 +392,9 @@ try {
             Write-Host "حماية الإنتاج: بدأت مرحلة Migrations ثم فشلت — تم إبقاء MAINTENANCE.flag والخدمات متوقفة منعاً للعمل على قاعدة بيانات غير متسقة. استعد من: $preBackupArchive" -ForegroundColor Red
             exit 1
         }
+    } elseif ($stopAttempted -and -not $servicesStopped) {
+        Write-Host "حماية الإنتاج: تعذر إيقاف كافة الخدمات بأمان — تم إبقاء MAINTENANCE.flag نشطاً منعاً لكتابة بيانات على حالة جزئية." -ForegroundColor Red
+        exit 1
     } else {
         if ($servicesStopped -or $syncStarted) { Start-TantawiServices }
         Remove-Item -Path $MaintenanceFlag -Force -ErrorAction SilentlyContinue

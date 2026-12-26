@@ -140,6 +140,8 @@ export function SalesInvoiceFormModal({ copyFrom, onClose, onSaved }: SalesInvoi
           dueDate={vm.chequeDueDate}
           onDueDateChange={vm.setChequeDueDate}
           maxRemaining={vm.remainingAmount}
+          errors={vm.fieldErrors}
+          disabled={vm.isSaving}
         />
 
         <SalesTotalsSummary

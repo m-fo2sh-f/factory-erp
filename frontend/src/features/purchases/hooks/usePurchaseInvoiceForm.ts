@@ -29,7 +29,7 @@ function resolvePurchaseErrorElementId(key: string): string | null {
   if (key === 'discount') return 'purchase_discount'
   if (key === 'paid_amount') return 'purchase_paid'
   if (key === 'cheque_amount') return 'purchase_cheque_amount'
-  if (key === 'cheque_due_date') return 'purchase_cheque_due_date'
+  if (key === 'cheque_due_date') return 'purchase_cheque_due'
   const lineMatch = /^items\.(\d+)\.(\w+)$/.exec(key)
   if (!lineMatch) return null
   const [, idx, field] = lineMatch

@@ -61,6 +61,7 @@ export function TextInputField({
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? `${id}_error` : undefined}
         value={value}
         onChange={(e) => {
           const raw = e.target.value
@@ -74,7 +75,7 @@ export function TextInputField({
         } ${className}`}
       />
       {error ? (
-        <p role="alert" className="text-[11px] font-semibold text-red-700">
+        <p id={`${id}_error`} role="alert" className="text-[11px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}
@@ -105,6 +106,7 @@ export function TextAreaField({
         name={id}
         rows={rows}
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? `${id}_error` : undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -115,7 +117,7 @@ export function TextAreaField({
         }`}
       />
       {error ? (
-        <p role="alert" className="text-[11px] font-semibold text-red-700">
+        <p id={`${id}_error`} role="alert" className="text-[11px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}

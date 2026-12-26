@@ -167,6 +167,8 @@ export function PurchaseInvoiceFormModal({
           dueDate={vm.chequeDueDate}
           onDueDateChange={vm.setChequeDueDate}
           maxRemaining={vm.remainingAmount}
+          errors={vm.fieldErrors}
+          disabled={vm.isSaving}
         />
 
         <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">

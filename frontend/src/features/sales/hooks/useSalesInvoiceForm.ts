@@ -59,7 +59,7 @@ function resolveSalesErrorElementId(key: string): string | null {
   if (key === 'discount') return 'sales_discount'
   if (key === 'paid_amount') return 'sales_paid'
   if (key === 'cheque_amount') return 'sales_cheque_amount'
-  if (key === 'cheque_due_date') return 'sales_cheque_due_date'
+  if (key === 'cheque_due_date') return 'sales_cheque_due'
   const m = /^items\.(\d+)\.(\w+)$/.exec(key)
   if (!m) return null
   const [, idx, field] = m

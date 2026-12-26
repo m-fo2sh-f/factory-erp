@@ -9,6 +9,7 @@ import { useAuth } from '../../auth/hooks/useAuth'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
 import { PURCHASE_STATUS_LABELS, type PurchaseInvoice } from '../types'
 import { CancelInvoiceConfirmPanel } from './CancelInvoiceConfirmPanel'
+import { PurchaseInvoicePrintView } from './PurchaseInvoicePrintView'
 import { PurchaseInvoiceTotalsCard } from './PurchaseInvoiceTotalsCard'
 
 interface PurchaseInvoiceDetailModalProps {
@@ -36,25 +37,11 @@ export function PurchaseInvoiceDetailModal({
     <ModalDialog
       title={`فاتورة شراء ${invoice.invoice_number}`}
       description={`المورد: ${invoice.supplier_name} — التاريخ: ${formatArabicDate(invoice.invoice_date)}`}
+      hideHeaderOnPrint
       onClose={onClose}
     >
-      <div className="space-y-4">
-        <div className="print-only mb-3 flex items-start justify-between border-b-2 border-slate-900 pb-2 text-black" dir="rtl">
-          <div>
-            <h1 className="text-base font-bold">{settings?.factory_name || 'مصنع الطنطاوي'}</h1>
-            {settings?.subtitle ? <p className="text-[10px] text-slate-700">{settings.subtitle}</p> : null}
-            {settings?.phones || settings?.address ? (
-              <p className="mt-0.5 text-[9px] text-slate-600">
-                {[settings?.address, settings?.phones].filter(Boolean).join(' • ')}
-              </p>
-            ) : null}
-          </div>
-          <div className="text-left">
-            <p className="text-sm font-bold">فاتورة شراء رقم {invoice.invoice_number}</p>
-            <p className="text-[10px]">المورد: {invoice.supplier_name}</p>
-            <p className="num-ltr text-[10px]">التاريخ: {formatArabicDate(invoice.invoice_date)}</p>
-          </div>
-        </div>
+      <PurchaseInvoicePrintView invoice={invoice} settings={settings} />
+      <div className="print-hidden space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${

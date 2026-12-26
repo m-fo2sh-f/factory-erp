@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { cancelPurchaseInvoiceRequest } from '../api/purchasesApi'
 import type { PurchaseInvoice } from '../types'
@@ -12,7 +12,7 @@ export function useCancelPurchaseInvoice(onCancelled: (invoice: PurchaseInvoice)
   const [cancelError, setCancelError] = useState<string | null>(null)
 
   const mutation = useMutation({
-    mutationFn: (id: number) => cancelPurchaseInvoiceRequest(id),
+    mutationFn: (id: number) => cancelPurchaseInvoiceRequest(id, createIdempotencyKey()),
     onSuccess: async (cancelled) => {
       await invalidatePurchaseCaches(queryClient, factoryKey)
       setCancelError(null)

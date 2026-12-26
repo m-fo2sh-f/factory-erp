@@ -110,13 +110,15 @@ export function ItemSearchSelect({
           aria-controls={`${id}_listbox`}
           aria-activedescendant={safeActiveIndex >= 0 ? `${id}_opt_${safeActiveIndex}` : undefined}
           aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? `${id}_error` : undefined}
           autoComplete="off"
           disabled={disabled}
           value={displayValue}
-          placeholder={placeholder}
+          placeholder={resolvedLabel || placeholder}
           onFocus={() => {
             if (disabled) return
-            setQueryText(resolvedLabel)
+            // Keep search blank on focus so we don't query backend with formatted label like "عباية (قطعة)"
+            setQueryText('')
             setIsOpen(true)
             setActiveIndex(suggestions.length > 0 ? 0 : -1)
           }}
@@ -186,7 +188,7 @@ export function ItemSearchSelect({
       </div>
 
       {error ? (
-        <p role="alert" className="text-[11px] font-semibold text-red-700">
+        <p id={`${id}_error`} role="alert" className="text-[11px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}
@@ -218,6 +220,7 @@ export function ItemSearchSelect({
                     onMouseEnter={() => setActiveIndex(idx)}
                     onMouseDown={(e) => {
                       e.preventDefault()
+                      if (isPendingDebounce || query.isFetching) return
                       handleChoose(item)
                     }}
                     className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-right text-xs transition-colors hover:bg-slate-50 ${

@@ -13,7 +13,9 @@ param(
     [string]$RestoreDbSuffix     = "",
     [string[]]$ServiceNames      = @("TantawiPHP", "TantawiWeb"),
     [switch]$OverwriteProduction,
+    [switch]$AllowNoPhotosOnProduction,
     [string]$ConfirmPhrase       = "",
+    [string[]]$HealthUrls        = @("http://127.0.0.1/up", "http://127.0.0.1/api/v1/factories"),
     [ValidateSet("", "second_factory")]
     [string]$SimulateFailStage   = ""
 )
@@ -64,8 +66,17 @@ try {
     if ($ArchivePath -notlike "*.7z") {
         throw "غير مسموح باسترجاع أرشيف غير مشفّر في بيئة الإنتاج (مسموح بـ .7z فقط)."
     }
+    if ($OverwriteProduction -and $RestoreDbSuffix -eq "" -and $PhotosArchivePath -eq "" -and $PhotosSource -eq "" -and -not $AllowNoPhotosOnProduction) {
+        throw "استرجاع الإنتاج يتطلب تمرير -PhotosArchivePath مشفراً (أو -AllowNoPhotosOnProduction صراحةً)."
+    }
     $SevenZip = "C:\Program Files\7-Zip\7z.exe"
     if (-not (Test-Path $SevenZip)) { throw "7-Zip غير مثبت لفك تشفير الملف." }
+
+    # Verify DB archive actually uses header/content encryption (Encrypted = +)
+    $sltOut = & $SevenZip l -slt "-p$ArchivePassword" $ArchivePath 2>&1
+    if ($LASTEXITCODE -ne 0 -or ($sltOut -join "`n") -notmatch "Encrypted = \+") {
+        throw "الأرشيف غير مشفّر أو كلمة المرور غير صحيحة — تم إلغاء الاسترجاع قبل أي تعديل!"
+    }
 
     $args7z = @("x", "-y", "-o$TmpDir", $ArchivePath)
     if ($ArchivePassword -ne "") { $args7z += "-p$ArchivePassword" }
@@ -187,6 +198,34 @@ try {
         }
         $restoredPhotosCount = @(Get-ChildItem -Path $target -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne ".gitignore" }).Count
         Write-Host "تم استرجاع مجلد الصور بنجاح (إجمالي $restoredPhotosCount صورة)." -ForegroundColor Green
+    }
+
+    if ($stoppedServices) {
+        foreach ($svcName in $ServiceNames) {
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if ($svc -and $svc.Status -ne "Running") {
+                Start-Service -Name $svcName
+            }
+            $check = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            if ($check -and $check.Status -ne "Running") {
+                throw "فشل إعادة تشغيل الخدمة $svcName بعد الاسترجاع — سيبقى MAINTENANCE.flag نشطاً!"
+            }
+        }
+        Start-Sleep -Seconds 2
+        foreach ($url in $HealthUrls) {
+            $res = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10
+            if ($res.StatusCode -ne 200) {
+                throw "فشل فحص الصحة بعد الاسترجاع للرابط $url (HTTP $($res.StatusCode))"
+            }
+        }
+        $phpExe = Join-Path $AppRoot "runtime\php\php.exe"
+        $artisan = Join-Path $AppRoot "backend\artisan"
+        if ((Test-Path $phpExe) -and (Test-Path $artisan)) {
+            & $phpExe $artisan factories:reconcile
+            if ($LASTEXITCODE -ne 0) {
+                throw "فشل factories:reconcile بعد الاسترجاع — تحقق من توازن المخزون والحسابات!"
+            }
+        }
     }
 
     $restoreSucceeded = $true

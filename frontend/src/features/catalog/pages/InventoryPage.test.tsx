@@ -132,11 +132,12 @@ describe('InventoryPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'التغليف' })[0])
     fireEvent.click(screen.getByRole('button', { name: 'إضافة كيس أو بوستر' }))
 
-    const select = await screen.findByLabelText('صنف التغليف 1')
-    const option = await screen.findByRole('option', { name: /كيس تغليف وسط/ })
+    const combobox = await screen.findByLabelText('صنف التغليف 1')
+    fireEvent.focus(combobox)
+    const option = await screen.findByRole('button', { name: /كيس تغليف وسط/ })
     expect(option).not.toHaveTextContent('SUP-0001')
 
-    fireEvent.change(select, { target: { value: '2' } })
+    fireEvent.mouseDown(option)
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التغليف' }))
 
     await waitFor(() => {
@@ -243,21 +244,36 @@ describe('InventoryPage', () => {
     expect((await screen.findAllByText('بيجامة زرار')).length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getAllByRole('button', { name: 'التغليف (1)' })[0])
-    expect(await screen.findByRole('option', { name: /بوستر قديم.*\(موقوف\)/ })).toBeInTheDocument()
-
-    // Add duplicate/empty row to verify validation
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة كيس أو بوستر' }))
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ التغليف' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'يرجى اختيار صنف التغليف في كل سطر أو حذف السطر الفارغ',
+    expect(await screen.findByLabelText('صنف التغليف 1')).toHaveAttribute(
+      'placeholder',
+      expect.stringContaining('بوستر قديم (قطعة)'),
     )
 
-    // Remove the empty row and check error disappears on save
+    // Add duplicate/empty row to verify per-field + banner validation
+    fireEvent.click(screen.getByRole('button', { name: 'إضافة كيس أو بوستر' }))
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ التغليف' }))
+    await waitFor(() => {
+      expect(screen.getByLabelText('صنف التغليف 2')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByLabelText('صنف التغليف 2')).toHaveAttribute(
+        'aria-describedby',
+        'packaging_supply_1_error',
+      )
+      expect(document.getElementById('packaging_supply_1_error')).toHaveTextContent(
+        'يرجى اختيار صنف التغليف أو حذف السطر الفارغ',
+      )
+    })
+
+    // Remove the empty row and check per-field quantity error
     const removeButtons = screen.getAllByRole('button', { name: 'حذف السطر' })
     fireEvent.click(removeButtons[1])
     fireEvent.change(screen.getByLabelText('الكمية للقطعة 1'), { target: { value: '0' } })
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التغليف' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('الكمية لكل قطعة يجب أن تكون أكبر من صفر')
+    await waitFor(() => {
+      expect(screen.getByLabelText('الكمية للقطعة 1')).toHaveAttribute('aria-invalid', 'true')
+      expect(document.getElementById('packaging_qty_0_error')).toHaveTextContent(
+        'الكمية لكل قطعة يجب أن تكون أكبر من صفر',
+      )
+    })
   })
 
   it('shows contextual empty states for low_stock and search plus error banner and pagination', async () => {

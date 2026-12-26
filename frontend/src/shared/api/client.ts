@@ -67,14 +67,8 @@ apiClient.interceptors.request.use((config) => {
     config.headers.delete('Authorization')
   }
 
-  // Ensure every mutating financial/production POST carries an Idempotency-Key.
-  // Forms pass an explicit stable key per submit intent (retained across network drops).
-  const method = (config.method ?? '').toLowerCase()
-  const url = config.url ?? ''
-  if (method === 'post' && !url.startsWith('/auth/') && !config.headers.get('Idempotency-Key')) {
-    config.headers.set('Idempotency-Key', createIdempotencyKey())
-  }
-
+  // Do NOT fabricate a fresh Idempotency-Key in the interceptor:
+  // callers MUST own a stable key per user submit intent (so retries never silently duplicate).
   return config
 })
 

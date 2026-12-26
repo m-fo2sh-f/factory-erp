@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
+import { useRef, useState, type FormEvent } from 'react'
+import { createIdempotencyKey, extractApiErrorMessage, extractApiFieldErrors } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { TextAreaField, TextInputField } from '../../../shared/components/FormField'
@@ -34,6 +34,7 @@ export function ShopFloorIssuesSection() {
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null)
+  const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const listQuery = useQuery({
     queryKey: ['shop-floor-issues', factoryKey, page],
@@ -48,18 +49,26 @@ export function ShopFloorIssuesSection() {
     ])
 
   const createMutation = useMutation({
-    mutationFn: () =>
-      createShopFloorIssueRequest({
+    mutationFn: () => {
+      const payload = {
         issue_date: issueDate,
         notes: notes.trim() || null,
         items: rows.map((r) => ({ item_id: Number(r.item_id), quantity: r.quantity.trim() })),
-      }),
+      }
+      const sig = JSON.stringify(payload)
+      const key = submitKeyRef.current?.sig === sig ? submitKeyRef.current.key : createIdempotencyKey()
+      submitKeyRef.current = { sig, key }
+      return createShopFloorIssueRequest(payload, key)
+    },
     onSuccess: async (saved) => {
+      submitKeyRef.current = null
       await invalidate()
       setModalOpen(false)
       setBanner(`تم تسجيل إذن الصرف للصالة ${saved.issue_number}`)
     },
     onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status && status >= 400 && status < 500) submitKeyRef.current = null
       const extracted = extractApiFieldErrors(err)
       setFieldErrors(extracted)
       focusFirstFieldError(extracted, (k) => {
@@ -72,7 +81,7 @@ export function ShopFloorIssuesSection() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelShopFloorIssueRequest(id),
+    mutationFn: (id: number) => cancelShopFloorIssueRequest(id, createIdempotencyKey()),
     onSuccess: async (cancelled) => {
       await invalidate()
       setErrorBanner(null)
@@ -131,7 +140,14 @@ export function ShopFloorIssuesSection() {
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
       {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
-      {listQuery.isLoading ? (
+      {listQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+          <span>تعذر تحميل أذون الصرف للصالة — تحقق من الاتصال بالخادم.</span>
+          <button type="button" onClick={() => void listQuery.refetch()} className="rounded border border-red-300 bg-white px-3 py-1 font-semibold text-red-800">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : listQuery.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           جاري تحميل أذون الصرف...
         </div>

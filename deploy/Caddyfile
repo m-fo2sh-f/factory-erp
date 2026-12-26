@@ -12,6 +12,19 @@
 		-Server
 	}
 
+	# Enforce real maintenance window whenever C:/tantawi/MAINTENANCE.flag exists
+	@maintenance {
+		file {
+			root C:/tantawi
+			try_files /MAINTENANCE.flag
+		}
+	}
+	handle @maintenance {
+		header Content-Type "text/html; charset=utf-8"
+		header Retry-After "60"
+		respond "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><title>صيانة</title><body style='font-family:sans-serif;text-align:center;padding:4rem;background:#f8fafc;color:#0f172a'><h1>جاري تحديث النظام مؤقتاً</h1><p>يرجى الانتظار دقيقة ثم إعادة تحميل الصفحة.</p></body></html>" 503
+	}
+
 	# Route Laravel health check and API requests to php-cgi (same origin — zero CORS)
 	handle /up {
 		root * C:/tantawi/backend/public

@@ -8,6 +8,10 @@ import type {
   StockMovementItem,
 } from '../types'
 
+function idemHeader(key?: string) {
+  return key ? { headers: { 'Idempotency-Key': key } } : undefined
+}
+
 export async function fetchProductionBatches(page = 1, signal?: AbortSignal) {
   const res = await apiClient.get<PaginatedEnvelope<ProductionBatch>>('/production-batches', {
     params: { page, per_page: 25 },
@@ -16,20 +20,31 @@ export async function fetchProductionBatches(page = 1, signal?: AbortSignal) {
   return res.data
 }
 
-export async function createProductionBatchRequest(payload: {
-  finished_item_id: number
-  produced_quantity: string
-  waste_kg: string
-  batch_date: string
-  notes: string | null
-  materials: { item_id: number; quantity_used: string }[]
-}) {
-  const res = await apiClient.post<ApiEnvelope<ProductionBatch>>('/production-batches', payload)
+export async function createProductionBatchRequest(
+  payload: {
+    finished_item_id: number
+    produced_quantity: string
+    waste_kg: string
+    batch_date: string
+    notes: string | null
+    materials: { item_id: number; quantity_used: string }[]
+  },
+  idempotencyKey?: string,
+) {
+  const res = await apiClient.post<ApiEnvelope<ProductionBatch>>(
+    '/production-batches',
+    payload,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 
-export async function cancelProductionBatchRequest(id: number) {
-  const res = await apiClient.post<ApiEnvelope<ProductionBatch>>(`/production-batches/${id}/cancel`)
+export async function cancelProductionBatchRequest(id: number, idempotencyKey?: string) {
+  const res = await apiClient.post<ApiEnvelope<ProductionBatch>>(
+    `/production-batches/${id}/cancel`,
+    undefined,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 
@@ -41,17 +56,28 @@ export async function fetchShopFloorIssues(page = 1, signal?: AbortSignal) {
   return res.data
 }
 
-export async function createShopFloorIssueRequest(payload: {
-  issue_date: string
-  notes: string | null
-  items: { item_id: number; quantity: string }[]
-}) {
-  const res = await apiClient.post<ApiEnvelope<ShopFloorIssue>>('/shop-floor-issues', payload)
+export async function createShopFloorIssueRequest(
+  payload: {
+    issue_date: string
+    notes: string | null
+    items: { item_id: number; quantity: string }[]
+  },
+  idempotencyKey?: string,
+) {
+  const res = await apiClient.post<ApiEnvelope<ShopFloorIssue>>(
+    '/shop-floor-issues',
+    payload,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 
-export async function cancelShopFloorIssueRequest(id: number) {
-  const res = await apiClient.post<ApiEnvelope<ShopFloorIssue>>(`/shop-floor-issues/${id}/cancel`)
+export async function cancelShopFloorIssueRequest(id: number, idempotencyKey?: string) {
+  const res = await apiClient.post<ApiEnvelope<ShopFloorIssue>>(
+    `/shop-floor-issues/${id}/cancel`,
+    undefined,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 
@@ -63,20 +89,31 @@ export async function fetchStockAdjustments(page = 1, signal?: AbortSignal) {
   return res.data
 }
 
-export async function createStockAdjustmentRequest(payload: {
-  item_id: number
-  adjustment_type: StockAdjustmentType
-  quantity: string
-  unit_cost: string | null
-  adjustment_date: string
-  notes: string | null
-}) {
-  const res = await apiClient.post<ApiEnvelope<StockAdjustment>>('/stock-adjustments', payload)
+export async function createStockAdjustmentRequest(
+  payload: {
+    item_id: number
+    adjustment_type: StockAdjustmentType
+    quantity: string
+    unit_cost: string | null
+    adjustment_date: string
+    notes: string | null
+  },
+  idempotencyKey?: string,
+) {
+  const res = await apiClient.post<ApiEnvelope<StockAdjustment>>(
+    '/stock-adjustments',
+    payload,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 
-export async function cancelStockAdjustmentRequest(id: number) {
-  const res = await apiClient.post<ApiEnvelope<StockAdjustment>>(`/stock-adjustments/${id}/cancel`)
+export async function cancelStockAdjustmentRequest(id: number, idempotencyKey?: string) {
+  const res = await apiClient.post<ApiEnvelope<StockAdjustment>>(
+    `/stock-adjustments/${id}/cancel`,
+    undefined,
+    idemHeader(idempotencyKey),
+  )
   return res.data.data
 }
 

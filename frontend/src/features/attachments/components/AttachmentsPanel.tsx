@@ -101,12 +101,15 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
         lowerName.endsWith('.heic') ||
         lowerName.endsWith('.heif')
       if (isHeic) {
+        setLastFailedFile(null)
         throw new Error('صيغة صور آيفون (HEIC/HEIF) غير مدعومة — التقط الصورة بصيغة JPG أو PNG أو حوّلها قبل الرفع')
       }
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(rawFile.type)) {
+        setLastFailedFile(null)
         throw new Error('يرجى اختيار صورة بصيغة JPG أو PNG أو WebP فقط')
       }
       if (rawFile.size > 15 * 1024 * 1024) {
+        setLastFailedFile(null)
         throw new Error('حجم الصورة الأصلي كبير جداً (الحد الأقصى 15 ميجابايت)')
       }
       const fileSig = `${rawFile.name}:${rawFile.size}:${rawFile.lastModified}`
@@ -149,14 +152,15 @@ export function AttachmentsPanel({ attachableType, attachableId }: AttachmentsPa
     },
     onError: (err, rawFile) => {
       setUploadProgress(null)
-      setLastFailedFile(rawFile)
-      // Preserve Idempotency-Key ONLY on ambiguous network drop/timeout; clear on explicit 4xx rejection
+      const isAxios = Boolean(err && typeof err === 'object' && 'isAxiosError' in err)
       const status = (err as { response?: { status?: number } })?.response?.status
-      if (status && status >= 400 && status < 500) {
+      const isRetryable = isAxios && (!status || status >= 500)
+      setLastFailedFile(isRetryable ? rawFile : null)
+      if (!isRetryable) {
         uploadIdemKeyRef.current = null
       }
       setError(
-        err instanceof Error && !('isAxiosError' in err)
+        err instanceof Error && !isAxios
           ? err.message
           : extractApiErrorMessage(err, 'تعذر رفع الصورة'),
       )

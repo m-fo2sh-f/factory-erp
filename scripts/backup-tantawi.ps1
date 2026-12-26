@@ -5,7 +5,8 @@ param(
     [string]$AppRoot          = "C:\tantawi",
     [string]$BackupRoot       = "C:\TantawiBackups",
     [string]$ConfigFile       = "C:\tantawi\scripts\backup-config.ps1",
-    [switch]$AllowWeakPasswordForDev
+    [switch]$AllowWeakPasswordForDev,
+    [switch]$AllowMissingAttachmentsForDev
 )
 
 $ErrorActionPreference = "Stop"
@@ -230,6 +231,21 @@ try {
 
             & $SevenZip t $photosArchivePath "-p$ArchivePassword" | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "فشل اختبار سلامة أرشيف الصور المشفر (7z t)." }
+            $pSlt = & $SevenZip l -slt "-p$ArchivePassword" $photosArchivePath 2>&1
+            if ($LASTEXITCODE -ne 0 -or ($pSlt -join "`n") -notmatch "Encrypted = \+") {
+                throw "فشل التحقق من تشفير أرشيف الصور (Encrypted = +)."
+            }
+            $verifyDir = Join-Path $WorkDir "_pm_verify"
+            New-Item -ItemType Directory -Force -Path $verifyDir | Out-Null
+            & $SevenZip e -y "-p$ArchivePassword" "-o$verifyDir" $photosArchivePath "photos-manifest.json" | Out-Null
+            $extractedManifest = Join-Path $verifyDir "photos-manifest.json"
+            if (-not (Test-Path $extractedManifest)) {
+                throw "ملف photos-manifest.json غير موجود داخل أرشيف الصور بعد الإنشاء!"
+            }
+            $manifestCount = @(Get-Content -Path $extractedManifest -Raw -Encoding UTF8 | ConvertFrom-Json).Count
+            if ($manifestCount -ne $localPhotos.Count) {
+                throw "اختلاف عدد الصور داخل manifest ($manifestCount) عن المحلي ($($localPhotos.Count))!"
+            }
             $status.photos_integrity_ok = $true
             $status.photos_archive_file = (Split-Path $photosArchivePath -Leaf)
             $status.photos_archive_size_kb = [Math]::Round((Get-Item $photosArchivePath).Length / 1KB, 1)
@@ -240,9 +256,12 @@ try {
             $status.photos_integrity_ok = $true
             Write-Log "لا توجد صور مرفقة حالياً — لا حاجة لأرشيف صور إضافي."
         }
-    } else {
+    } elseif ($AllowMissingAttachmentsForDev) {
         $status.photos_encrypted_ok = $true
         $status.photos_integrity_ok = $true
+        $status.warnings += "مجلد المرفقات غير موجود (تم التجاوز بوضع -AllowMissingAttachmentsForDev)."
+    } else {
+        throw "مجلد المرفقات غير موجود ($attachmentsDir) — لا يُعتبر النسخ سليماً بدون التحقق من مجلد الصور."
     }
 
     Remove-Item -Path $WorkDir -Recurse -Force

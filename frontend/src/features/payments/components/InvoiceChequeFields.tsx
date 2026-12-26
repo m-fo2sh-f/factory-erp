@@ -14,6 +14,8 @@ interface InvoiceChequeFieldsProps {
   dueDate: string
   onDueDateChange: (value: string) => void
   maxRemaining: string
+  errors?: Record<string, string>
+  disabled?: boolean
 }
 
 export function InvoiceChequeFields({
@@ -28,6 +30,8 @@ export function InvoiceChequeFields({
   dueDate,
   onDueDateChange,
   maxRemaining,
+  errors = {},
+  disabled = false,
 }: InvoiceChequeFieldsProps) {
   const actionLabel = partyRole === 'trader' ? 'تأكيد التحصيل' : 'تأكيد الصرف'
   const showRemainingHint = compareDecimal(maxRemaining, '0', 2) > 0
@@ -36,12 +40,13 @@ export function InvoiceChequeFields({
     <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-amber-950">
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => onToggle(e.target.checked)}
-            className="h-4 w-4 rounded border-amber-400 text-[#1E3A5F]"
-          />
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={enabled}
+              onChange={(e) => onToggle(e.target.checked)}
+              className="h-4 w-4 rounded border-amber-400 text-[#1E3A5F]"
+            />
           <span>يوجد شيك آجل مع الفاتورة؟ (اختياري)</span>
         </label>
         {enabled && showRemainingHint ? (
@@ -67,6 +72,7 @@ export function InvoiceChequeFields({
               value={amount}
               onChange={onAmountChange}
               placeholder="0"
+              error={errors.cheque_amount}
             />
             <TextInputField
               id={`${idPrefix}_cheque_number`}
@@ -76,6 +82,7 @@ export function InvoiceChequeFields({
               value={chequeNumber}
               onChange={onChequeNumberChange}
               placeholder="مثال: 445812"
+              error={errors.cheque_number}
             />
             <TextInputField
               id={`${idPrefix}_cheque_due`}
@@ -85,6 +92,7 @@ export function InvoiceChequeFields({
               dir="ltr"
               value={dueDate}
               onChange={onDueDateChange}
+              error={errors.cheque_due_date}
             />
           </div>
           <p className="rounded-lg bg-white/80 px-3 py-2 text-[11px] leading-relaxed text-amber-950">

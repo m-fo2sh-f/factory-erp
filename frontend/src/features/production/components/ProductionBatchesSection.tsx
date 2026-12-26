@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { extractApiErrorMessage } from '../../../shared/api/client'
+import { createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
 import { PaginationControls } from '../../../shared/components/PaginationControls'
@@ -28,7 +28,7 @@ export function ProductionBatchesSection() {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => cancelProductionBatchRequest(id),
+    mutationFn: (id: number) => cancelProductionBatchRequest(id, createIdempotencyKey()),
     onSuccess: async (cancelled) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['production-batches', factoryKey] }),
@@ -63,7 +63,14 @@ export function ProductionBatchesSection() {
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
       {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
-      {listQuery.isLoading ? (
+      {listQuery.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+          <span>تعذر تحميل أذون التقفيل — تحقق من الاتصال بالخادم.</span>
+          <button type="button" onClick={() => void listQuery.refetch()} className="rounded border border-red-300 bg-white px-3 py-1 font-semibold text-red-800">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : listQuery.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           جاري تحميل أذون التقفيل...
         </div>

@@ -41,6 +41,7 @@ export function SelectField({
         name={id}
         aria-label={ariaLabel}
         aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? `${id}_error` : undefined}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
@@ -57,7 +58,7 @@ export function SelectField({
         ))}
       </select>
       {error ? (
-        <p role="alert" className="text-[11px] font-semibold text-red-700">
+        <p id={`${id}_error`} role="alert" className="text-[11px] font-semibold text-red-700">
           {error}
         </p>
       ) : null}

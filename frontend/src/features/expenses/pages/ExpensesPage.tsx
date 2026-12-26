@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
-import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
+import {
+  apiClient,
+  createIdempotencyKey,
+  extractApiErrorMessage,
+  extractApiFieldErrors,
+} from '../../../shared/api/client'
 import type { PaginatedWithSummaryEnvelope } from '../../../shared/api/types'
 import { AlertBanner } from '../../../shared/components/AlertBanner'
 import { EmptyState } from '../../../shared/components/EmptyState'
@@ -11,7 +16,8 @@ import { ModalFormActions } from '../../../shared/components/ModalFormActions'
 import { PageHeader } from '../../../shared/components/PageHeader'
 import { SelectField } from '../../../shared/components/SelectField'
 import { formatArabicDate, formatMoney } from '../../../shared/utils/formatters'
-import { isPositiveMoney } from '../../../shared/utils/validation'
+import { focusFirstFieldError } from '../../../shared/utils/focusFirstError'
+import { isPositiveMoney, normalizeDigitsToAscii } from '../../../shared/utils/validation'
 import { useAuth } from '../../auth/hooks/useAuth'
 import { todayIso } from '../../purchases/utils/purchaseCalculations'
 
@@ -53,6 +59,7 @@ export function ExpensesPage() {
   const [amount, setAmount] = useState('')
   const [notes, setNotes] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const submitKeyRef = useRef<{ sig: string; key: string } | null>(null)
 
   const query = useQuery({
@@ -82,11 +89,12 @@ export function ExpensesPage() {
 
   const createMutation = useMutation({
     mutationFn: () => {
+      const normalizedAmount = normalizeDigitsToAscii(amount).trim()
       const payload = {
         expense_date: expenseDate,
         category,
         description: description.trim(),
-        amount: amount.trim(),
+        amount: normalizedAmount,
         notes: notes.trim() || null,
       }
       const sig = JSON.stringify(payload)
@@ -103,12 +111,28 @@ export function ExpensesPage() {
     onError: (err) => {
       const status = (err as { response?: { status?: number } })?.response?.status
       if (status && status >= 400 && status < 500) submitKeyRef.current = null
+      const serverErrors = extractApiFieldErrors(err)
+      if (Object.keys(serverErrors).length > 0) {
+        setFieldErrors(serverErrors)
+        focusFirstFieldError(serverErrors, (key) => {
+          const map: Record<string, string> = {
+            expense_date: 'exp_date',
+            category: 'exp_cat',
+            description: 'exp_desc',
+            amount: 'exp_amount',
+          }
+          return map[key] ?? null
+        })
+      }
       setFormError(extractApiErrorMessage(err, 'تعذر حفظ المصروف'))
     },
   })
 
   const cancelMutation = useMutation({
-    mutationFn: (id: number) => apiClient.post(`/expenses/${id}/cancel`),
+    mutationFn: (id: number) =>
+      apiClient.post(`/expenses/${id}/cancel`, undefined, {
+        headers: { 'Idempotency-Key': createIdempotencyKey() },
+      }),
     onSuccess: async () => {
       setConfirmCancelId(null)
       setErrorBanner(null)
@@ -124,8 +148,26 @@ export function ExpensesPage() {
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     setFormError(null)
-    if (!description.trim()) return setFormError('يرجى كتابة بيان المصروف')
-    if (!isPositiveMoney(amount)) return setFormError('يرجى إدخال مبلغ صحيح أكبر من صفر (بحد أقصى خانتين عشريتين)')
+    const nextErrors: Record<string, string> = {}
+    if (!expenseDate.trim()) nextErrors.expense_date = 'يرجى تحديد تاريخ المصروف'
+    if (!description.trim()) nextErrors.description = 'يرجى كتابة بيان المصروف'
+    if (!isPositiveMoney(normalizeDigitsToAscii(amount))) {
+      nextErrors.amount = 'يرجى إدخال مبلغ صحيح أكبر من صفر (بحد أقصى خانتين عشريتين)'
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
+      setFormError(Object.values(nextErrors)[0] ?? null)
+      focusFirstFieldError(nextErrors, (key) => {
+        const map: Record<string, string> = {
+          expense_date: 'exp_date',
+          description: 'exp_desc',
+          amount: 'exp_amount',
+        }
+        return map[key] ?? null
+      })
+      return
+    }
+    setFieldErrors({})
     createMutation.mutate()
   }
 
@@ -145,6 +187,7 @@ export function ExpensesPage() {
               setAmount('')
               setNotes('')
               setFormError(null)
+              setFieldErrors({})
               setModalOpen(true)
             }}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#1E3A5F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#162D4A]"
@@ -157,10 +200,19 @@ export function ExpensesPage() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-4">
         <p className="text-xs font-medium text-slate-600">إجمالي المصروفات المعتمدة</p>
-        <p className="mt-1 text-xl font-bold text-slate-900">
-          <span className="num-ltr">{formatMoney(query.data?.summary?.total_posted_amount ?? '0.00')}</span>{' '}
-          <span className="text-xs font-medium text-slate-500">جنيه</span>
-        </p>
+        {query.isError ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+            <span>تعذر تحميل المصروفات — لم تُعرض أصفار وهمية.</span>
+            <button type="button" onClick={() => void query.refetch()} className="rounded border border-red-300 bg-white px-2.5 py-1 font-semibold text-red-800">
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : (
+          <p className="mt-1 text-xl font-bold text-slate-900">
+            <span className="num-ltr">{formatMoney(query.data?.summary?.total_posted_amount ?? '0.00')}</span>{' '}
+            <span className="text-xs font-medium text-slate-500">جنيه</span>
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
@@ -185,7 +237,14 @@ export function ExpensesPage() {
       {banner ? <AlertBanner variant="success" message={banner} /> : null}
       {errorBanner ? <AlertBanner variant="error" message={errorBanner} /> : null}
 
-      {query.isLoading ? (
+      {query.isError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-900">
+          <span>تعذر تحميل سجل المصروفات — تحقق من الاتصال بالخادم.</span>
+          <button type="button" onClick={() => void query.refetch()} className="rounded border border-red-300 bg-white px-3 py-1 font-semibold text-red-800">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : query.isLoading ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
           جاري تحميل المصروفات...
         </div>
@@ -269,10 +328,42 @@ export function ExpensesPage() {
                   label,
                 }))}
               />
-              <TextInputField id="exp_date" label="التاريخ" type="date" dir="ltr" value={expenseDate} onChange={setExpenseDate} />
+              <TextInputField
+                id="exp_date"
+                label="التاريخ"
+                type="date"
+                dir="ltr"
+                value={expenseDate}
+                error={fieldErrors.expense_date}
+                onChange={(v) => {
+                  setExpenseDate(v)
+                  setFieldErrors((prev) => ({ ...prev, expense_date: '' }))
+                }}
+              />
             </div>
-            <TextInputField id="exp_desc" label="البيان" value={description} onChange={setDescription} placeholder="مثال: يومية عمال التقفيل" />
-            <TextInputField id="exp_amount" label="المبلغ (جنيه)" inputMode="decimal" dir="auto" value={amount} onChange={setAmount} />
+            <TextInputField
+              id="exp_desc"
+              label="البيان"
+              value={description}
+              error={fieldErrors.description}
+              onChange={(v) => {
+                setDescription(v)
+                setFieldErrors((prev) => ({ ...prev, description: '' }))
+              }}
+              placeholder="مثال: يومية عمال التقفيل"
+            />
+            <TextInputField
+              id="exp_amount"
+              label="المبلغ (جنيه)"
+              inputMode="decimal"
+              dir="auto"
+              value={amount}
+              error={fieldErrors.amount}
+              onChange={(v) => {
+                setAmount(v)
+                setFieldErrors((prev) => ({ ...prev, amount: '' }))
+              }}
+            />
             <TextAreaField id="exp_notes" label="ملاحظات (اختياري)" value={notes} onChange={setNotes} />
             <ModalFormActions onCancel={() => setModalOpen(false)} isSaving={createMutation.isPending} saveLabel="حفظ المصروف" />
           </form>
