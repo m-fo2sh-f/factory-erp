@@ -107,11 +107,15 @@ function Verify-RcloneFile([string]$RcloneExe, [string]$RemoteDir, [string]$Loca
     $leaf = Split-Path $LocalPath -Leaf
     $localSize = (Get-Item $LocalPath).Length
     $localMd5 = (Get-FileHash -Path $LocalPath -Algorithm MD5).Hash.ToLowerInvariant()
-    $rawJson = & $RcloneExe lsjson "$RemoteDir/$leaf" --hash 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not $rawJson) {
-        throw "فشل التحقق البعيد ($Label): لم يُعثر على الملف $leaf على $RemoteDir"
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $rawJson = & $RcloneExe lsjson "$RemoteDir/$leaf" --hash 2>$null
+    $rcExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($rcExit -ne 0 -or -not $rawJson) {
+        throw "فشل التحقق البعيد ($Label): لم يُعثر على الملف $leaf على $RemoteDir (exit code $rcExit)"
     }
-    $items = @($rawJson | ConvertFrom-Json)
+    $items = @(($rawJson -join "`n") | ConvertFrom-Json)
     if ($items.Count -ne 1) {
         throw "فشل التحقق البعيد ($Label): عدد النسخ المطابقة على الوجهة غير متوقع ($($items.Count))"
     }
