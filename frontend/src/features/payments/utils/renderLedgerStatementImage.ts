@@ -38,7 +38,7 @@ const PADDING_TOP = 38
 const PADDING_BOTTOM = 36
 const CONTENT_WIDTH = CANVAS_WIDTH - PADDING_X * 2
 
-const FIRST_HEADER_H = 104
+const FIRST_HEADER_H = 132
 const CONTINUATION_HEADER_H = 54
 const SUMMARY_H = 142
 const TABLE_HEADER_H = 44
@@ -264,17 +264,26 @@ export async function renderLedgerStatementImages(options: RenderOptions): Promi
       ctx.font = `700 30px ${FONT_FAMILY}`
       ctx.fillText(factoryName, rightX, y + 4)
 
+      let rightLineY = y + 44
       if (settings?.subtitle) {
         ctx.fillStyle = '#475569'
         ctx.font = `500 18px ${FONT_FAMILY}`
-        ctx.fillText(settings.subtitle, rightX, y + 44)
+        ctx.fillText(settings.subtitle, rightX, rightLineY)
+        rightLineY += 26
+      }
+
+      if (settings?.management_line) {
+        ctx.fillStyle = '#1E293B'
+        ctx.font = `600 17px ${FONT_FAMILY}`
+        ctx.fillText(settings.management_line, rightX, rightLineY)
+        rightLineY += 25
       }
 
       const contactLine = [settings?.address, settings?.phones].filter(Boolean).join(' • ')
       if (contactLine) {
         ctx.fillStyle = '#64748B'
         ctx.font = `400 15px ${FONT_FAMILY}`
-        ctx.fillText(contactLine, rightX, y + 72)
+        ctx.fillText(contactLine, rightX, rightLineY + 2)
       }
 
       ctx.textAlign = 'left'

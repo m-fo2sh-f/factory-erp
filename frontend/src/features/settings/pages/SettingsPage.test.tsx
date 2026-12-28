@@ -51,6 +51,7 @@ describe('SettingsPage', () => {
         id: 1,
         factory_name: 'مصنع الطنطاوي 1',
         subtitle: 'للملابس الداخلية',
+        management_line: 'تحت إدارة الحاج كمال الطنطاوي',
         phones: '01030057511',
         address: 'المحلة الكبرى',
         invoice_footer_notes: null,
@@ -63,6 +64,7 @@ describe('SettingsPage', () => {
       id: 1,
       factory_name: 'مصنع الطنطاوي الرئيسي',
       subtitle: 'ملابس داخلية',
+      management_line: 'تحت إدارة الحاج كمال الطنطاوي',
       phones: '01030057511',
       address: 'المحلة الكبرى - المنطقة الصناعية',
       invoice_footer_notes: 'شكراً لتعاملكم معنا',
@@ -72,12 +74,16 @@ describe('SettingsPage', () => {
 
     const nameInput = await screen.findByDisplayValue('مصنع الطنطاوي 1')
     fireEvent.change(nameInput, { target: { value: 'مصنع الطنطاوي الرئيسي' } })
+    fireEvent.change(screen.getByLabelText('سطر الإدارة (يظهر في الطباعة والكشوفات — اختياري)'), {
+      target: { value: 'تحت إدارة الحاج كمال الطنطاوي' },
+    })
     fireEvent.change(screen.getByLabelText('ملاحظات أسفل الفاتورة (اختياري)'), {
       target: { value: 'شكراً لتعاملكم معنا' },
     })
 
     // Live preview updates immediately before saving
     expect(screen.getByText('مصنع الطنطاوي الرئيسي')).toBeInTheDocument()
+    expect(screen.getByText('تحت إدارة الحاج كمال الطنطاوي')).toBeInTheDocument()
     expect(screen.getByText('رقم الفاتورة:')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'حفظ بيانات المصنع' }))

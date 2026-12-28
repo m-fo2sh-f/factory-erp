@@ -51,6 +51,9 @@ export function PartyLedgerPrintView({
           {settings?.subtitle ? (
             <p className="text-[10px] text-slate-700">{settings.subtitle}</p>
           ) : null}
+          {settings?.management_line ? (
+            <p className="text-[10px] font-semibold text-slate-800">{settings.management_line}</p>
+          ) : null}
           {settings?.phones || settings?.address ? (
             <p className="mt-0.5 text-[9px] text-slate-600">
               {[settings?.address, settings?.phones].filter(Boolean).join(' • ')}

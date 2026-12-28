@@ -18,7 +18,7 @@ final class UpdateFactorySettingsAction
     ) {}
 
     /**
-     * @param  array{factory_name: string, subtitle?: ?string, phones?: ?string, address?: ?string, invoice_footer_notes?: ?string, period_closed_through?: ?string, reopen_reason?: ?string}  $data
+     * @param  array{factory_name: string, subtitle?: ?string, management_line?: ?string, phones?: ?string, address?: ?string, invoice_footer_notes?: ?string, period_closed_through?: ?string, reopen_reason?: ?string}  $data
      */
     public function execute(array $data): FactorySetting
     {
@@ -34,6 +34,7 @@ final class UpdateFactorySettingsAction
             $prevPeriod = $locked->period_closed_through?->format('Y-m-d');
             $before = [
                 'factory_name' => $locked->factory_name,
+                'management_line' => $locked->management_line,
                 'period_closed_through' => $prevPeriod,
             ];
 
@@ -53,6 +54,9 @@ final class UpdateFactorySettingsAction
             $locked->update([
                 'factory_name' => trim($data['factory_name']),
                 'subtitle' => StringNormalizer::nullableTrim($data['subtitle'] ?? null),
+                'management_line' => array_key_exists('management_line', $data)
+                    ? StringNormalizer::nullableTrim($data['management_line'])
+                    : $locked->management_line,
                 'phones' => StringNormalizer::nullableTrim($data['phones'] ?? null),
                 'address' => StringNormalizer::nullableTrim($data['address'] ?? null),
                 'invoice_footer_notes' => StringNormalizer::nullableTrim($data['invoice_footer_notes'] ?? null),
@@ -68,6 +72,7 @@ final class UpdateFactorySettingsAction
                 before: $before,
                 after: [
                     'factory_name' => $locked->factory_name,
+                    'management_line' => $locked->management_line,
                     'period_closed_through' => $nextPeriod,
                 ],
             );

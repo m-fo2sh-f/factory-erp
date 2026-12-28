@@ -22,6 +22,7 @@ final class FactorySettingResource extends JsonResource
             'id' => $this->id,
             'factory_name' => $this->factory_name,
             'subtitle' => $this->subtitle,
+            'management_line' => $this->management_line,
             'phones' => $this->phones,
             'address' => $this->address,
             'invoice_footer_notes' => $this->invoice_footer_notes,

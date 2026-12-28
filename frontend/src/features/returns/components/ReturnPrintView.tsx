@@ -1,15 +1,17 @@
 import { formatArabicDate, formatMoney, formatQty } from '../../../shared/utils/formatters'
 import { ITEM_SHORT_UNIT_LABELS } from '../../catalog/types'
+import type { FactorySettings } from '../../settings/types'
 import type { ReturnDoc } from '../types'
 
 interface ReturnPrintViewProps {
   doc: ReturnDoc
+  settings?: FactorySettings | null
 }
 
 /**
  * Standalone semantic A4 tabular print view for sales & purchase returns (zero form controls).
  */
-export function ReturnPrintView({ doc }: ReturnPrintViewProps) {
+export function ReturnPrintView({ doc, settings }: ReturnPrintViewProps) {
   const title = doc.type === 'sales_return' ? 'فاتورة مرتجع من تاجر' : 'فاتورة مرتجع لمورد'
   const partyLabel = doc.type === 'sales_return' ? 'التاجر' : 'المورد'
 
@@ -22,7 +24,21 @@ export function ReturnPrintView({ doc }: ReturnPrintViewProps) {
       ) : null}
       <div className="mb-3 flex items-start justify-between border-b-2 border-slate-900 pb-2">
         <div>
-          <h1 className="text-base font-bold">{title}</h1>
+          {settings ? (
+            <>
+              <p className="text-base font-bold text-slate-900">{settings.factory_name || 'مصنع الطنطاوي'}</p>
+              {settings.subtitle ? <p className="text-[10px] text-slate-700">{settings.subtitle}</p> : null}
+              {settings.management_line ? (
+                <p className="text-[10px] font-semibold text-slate-800">{settings.management_line}</p>
+              ) : null}
+              {settings.phones || settings.address ? (
+                <p className="mt-0.5 text-[9px] text-slate-600">
+                  {[settings.address, settings.phones].filter(Boolean).join(' • ')}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          <h1 className="text-sm font-bold">{title}</h1>
           <p className="text-[10px] text-slate-700">
             {partyLabel}: <span className="font-semibold">{doc.party_name}</span>
           </p>

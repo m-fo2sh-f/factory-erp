@@ -16,7 +16,7 @@ import type { ReturnDoc, ReturnType } from '../types'
 
 export function ReturnsPage() {
   const queryClient = useQueryClient()
-  const { factoryKey } = useAuth()
+  const { factoryKey, settings } = useAuth()
   const [tab, setTab] = useState<ReturnType>('sales_return')
   const [modalOpen, setModalOpen] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
@@ -70,7 +70,7 @@ export function ReturnsPage() {
 
   return (
     <>
-      {printingDoc ? <ReturnPrintView doc={printingDoc} /> : null}
+      {printingDoc ? <ReturnPrintView doc={printingDoc} settings={settings} /> : null}
       <div className="print-hidden space-y-5">
       <PageHeader
         title="المرتجعات والتوالف"

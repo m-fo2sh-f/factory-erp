@@ -1,6 +1,7 @@
 interface InvoiceHeaderPreviewProps {
   factoryName: string
   subtitle: string
+  managementLine: string
   address: string
   phones: string
   footerNotes: string
@@ -9,6 +10,7 @@ interface InvoiceHeaderPreviewProps {
 export function InvoiceHeaderPreview({
   factoryName,
   subtitle,
+  managementLine,
   address,
   phones,
   footerNotes,
@@ -21,6 +23,7 @@ export function InvoiceHeaderPreview({
           <div className="min-w-0 flex-1">
             <p className="text-base font-bold">{factoryName || 'اسم المصنع'}</p>
             {subtitle ? <p className="text-xs text-slate-700">{subtitle}</p> : null}
+            {managementLine ? <p className="text-xs font-semibold text-slate-800">{managementLine}</p> : null}
             {phones ? <p className="mt-1 whitespace-pre-line text-xs text-slate-700">{phones}</p> : null}
           </div>
           <div className="shrink-0 text-left">

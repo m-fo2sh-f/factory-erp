@@ -148,7 +148,17 @@ describe('Analytics password gate & previous balance print display', () => {
       previous_balance_snapshot: '2000.00', total_with_previous: '10800.00', total_cogs: '0.00',
       status: 'posted' as const, notes: null, items: [],
     }
-    const r1 = render(<SalesInvoicePrintView invoice={sales} settings={null} />)
+    const testSettings = {
+      id: 1,
+      factory_name: 'مصنع الطنطاوي',
+      subtitle: 'للملابس الداخلية',
+      management_line: 'تحت إدارة الحاج كمال الطنطاوي',
+      phones: null,
+      address: null,
+      invoice_footer_notes: null,
+    }
+    const r1 = render(<SalesInvoicePrintView invoice={sales} settings={testSettings} />)
+    expect(r1.getByText('تحت إدارة الحاج كمال الطنطاوي')).toBeInTheDocument()
     expect(r1.getByText(/رصيد سابق \(لنا عنده\)/)).toBeInTheDocument()
     expect(r1.getByText('2,000.00')).toBeInTheDocument()
     expect(r1.getByText('8,800.00')).toBeInTheDocument()

@@ -9,6 +9,8 @@ interface FactoryInfoFormProps {
   onFactoryNameChange: (value: string) => void
   subtitle: string
   onSubtitleChange: (value: string) => void
+  managementLine: string
+  onManagementLineChange: (value: string) => void
   phones: string
   onPhonesChange: (value: string) => void
   address: string
@@ -27,6 +29,8 @@ export function FactoryInfoForm({
   onFactoryNameChange,
   subtitle,
   onSubtitleChange,
+  managementLine,
+  onManagementLineChange,
   phones,
   onPhonesChange,
   address,
@@ -70,6 +74,14 @@ export function FactoryInfoForm({
           placeholder="مثال: للملابس الداخلية الرجالي والحريمي"
         />
       </div>
+
+      <TextInputField
+        id="management_line"
+        label="سطر الإدارة (يظهر في الطباعة والكشوفات — اختياري)"
+        value={managementLine}
+        onChange={onManagementLineChange}
+        placeholder="مثال: تحت إدارة الحاج كمال الطنطاوي"
+      />
 
       <TextInputField
         id="address"

@@ -262,6 +262,31 @@ final class AnalyticsLockAndPreviousBalanceTest extends TestCase
             ->assertJsonPath('data.supplier_advances', '1500.00');
     }
 
+    public function test_settings_saves_and_exposes_management_line_per_factory(): void
+    {
+        $this->withFactory('factory_1', $this->token1)
+            ->putJson('/api/v1/settings', [
+                'factory_name' => 'مصنع الطنطاوي 1',
+                'subtitle' => 'للملابس الداخلية',
+                'management_line' => 'تحت إدارة الحاج كمال الطنطاوي',
+                'phones' => '01030057511',
+                'address' => 'المحلة الكبرى',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.management_line', 'تحت إدارة الحاج كمال الطنطاوي');
+
+        $this->withFactory('factory_1', $this->token1)
+            ->getJson('/api/v1/settings')
+            ->assertOk()
+            ->assertJsonPath('data.management_line', 'تحت إدارة الحاج كمال الطنطاوي');
+
+        // Factory isolation: factory_2 remains unaffected
+        $this->withFactory('factory_2', $this->token2)
+            ->getJson('/api/v1/settings')
+            ->assertOk()
+            ->assertJsonPath('data.management_line', null);
+    }
+
     private function withFactory(string $factory, string $token): self
     {
         return $this->flushHeaders()->withHeaders([

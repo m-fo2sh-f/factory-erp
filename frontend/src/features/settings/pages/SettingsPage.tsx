@@ -25,6 +25,8 @@ function FactoryInfoSection({
           onFactoryNameChange={vm.setFactoryName}
           subtitle={vm.subtitle}
           onSubtitleChange={vm.setSubtitle}
+          managementLine={vm.managementLine}
+          onManagementLineChange={vm.setManagementLine}
           phones={vm.phones}
           onPhonesChange={vm.setPhones}
           address={vm.address}
@@ -43,6 +45,7 @@ function FactoryInfoSection({
         <InvoiceHeaderPreview
           factoryName={vm.factoryName}
           subtitle={vm.subtitle}
+          managementLine={vm.managementLine}
           address={vm.address}
           phones={vm.phones}
           footerNotes={vm.footerNotes}

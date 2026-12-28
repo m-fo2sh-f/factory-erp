@@ -21,6 +21,7 @@ final class UpdateFactorySettingsRequest extends FormRequest
         return [
             'factory_name' => ['required', 'string', 'max:150'],
             'subtitle' => ['nullable', 'string', 'max:150'],
+            'management_line' => ['nullable', 'string', 'max:150'],
             'phones' => ['nullable', 'string', 'max:500'],
             'address' => ['nullable', 'string', 'max:255'],
             'invoice_footer_notes' => ['nullable', 'string', 'max:1000'],
@@ -40,6 +41,8 @@ final class UpdateFactorySettingsRequest extends FormRequest
             'factory_name.max' => 'اسم المصنع يجب ألا يتجاوز 150 حرفاً',
             'subtitle.string' => 'الوصف الفرعي يجب أن يكون نصاً صحيحاً',
             'subtitle.max' => 'الوصف الفرعي يجب ألا يتجاوز 150 حرفاً',
+            'management_line.string' => 'سطر الإدارة يجب أن يكون نصاً صحيحاً',
+            'management_line.max' => 'سطر الإدارة يجب ألا يتجاوز 150 حرفاً',
             'phones.string' => 'أرقام التليفون يجب أن تكون نصاً صحيحاً',
             'phones.max' => 'أرقام التليفون يجب ألا تتجاوز 500 حرف',
             'address.string' => 'العنوان يجب أن يكون نصاً صحيحاً',

@@ -13,6 +13,7 @@ export function useFactoryInfoForm(
 
   const [factoryName, setFactoryName] = useState(initialSettings?.factory_name ?? '')
   const [subtitle, setSubtitle] = useState(initialSettings?.subtitle ?? '')
+  const [managementLine, setManagementLine] = useState(initialSettings?.management_line ?? '')
   const [phones, setPhones] = useState(initialSettings?.phones ?? '')
   const [address, setAddress] = useState(initialSettings?.address ?? '')
   const [footerNotes, setFooterNotes] = useState(initialSettings?.invoice_footer_notes ?? '')
@@ -46,6 +47,7 @@ export function useFactoryInfoForm(
     mutation.mutate({
       factory_name: factoryName.trim(),
       subtitle: subtitle.trim() || null,
+      management_line: managementLine.trim() || null,
       phones: phones.trim() || null,
       address: address.trim() || null,
       invoice_footer_notes: footerNotes.trim() || null,
@@ -58,6 +60,8 @@ export function useFactoryInfoForm(
     setFactoryName,
     subtitle,
     setSubtitle,
+    managementLine,
+    setManagementLine,
     phones,
     setPhones,
     address,
