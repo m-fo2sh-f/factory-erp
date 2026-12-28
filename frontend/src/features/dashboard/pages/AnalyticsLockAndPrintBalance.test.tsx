@@ -36,26 +36,41 @@ describe('Analytics password gate & previous balance print display', () => {
   })
 
   it('keeps stats hidden before unlock, rejects wrong password, cancels cleanly, unlocks with header, and re-locks on factory switch and remount', async () => {
-    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
-      data: {
-        success: true,
+    const getSpy = vi.spyOn(apiClient, 'get').mockImplementation(async (url) => {
+      if (url === '/analytics/overview') {
+        return {
+          data: {
+            success: true,
+            data: {
+              low_stock_items: [{ id: 9, name: 'خيط ناقص', unit: 'piece', current_stock: '1.000', min_stock: '5.000' }],
+              pending_cheques: [],
+              top_creditors: [],
+              top_debtors: [],
+            },
+          },
+        }
+      }
+      return {
         data: {
-          from: '2026-12-01',
-          to: '2026-12-28',
-          net_sales: '28800.00',
-          net_purchases: '44000.00',
-          expenses: '0.00',
-          cogs: '0.00',
-          gross_profit: '28800.00',
-          net_profit: '28800.00',
-          receivables: '2000.00',
-          payables: '4000.00',
-          low_stock_items: [],
-          pending_cheques: [],
-          top_creditors: [],
-          top_debtors: [],
+          success: true,
+          data: {
+            from: '2026-12-01',
+            to: '2026-12-28',
+            net_sales: '28800.00',
+            net_purchases: '44000.00',
+            expenses: '0.00',
+            cogs: '0.00',
+            gross_profit: '28800.00',
+            net_profit: '28800.00',
+            receivables: '2000.00',
+            payables: '4000.00',
+            low_stock_items: [],
+            pending_cheques: [],
+            top_creditors: [],
+            top_debtors: [],
+          },
         },
-      },
+      }
     })
 
     const postSpy = vi.spyOn(apiClient, 'post')
@@ -72,16 +87,18 @@ describe('Analytics password gate & previous balance print display', () => {
 
     const view = wrap(<DashboardPage />)
 
-    // Hidden by default & zero analytics fetches before password verification
+    // Hidden by default: ONLY the 6 KPI cards are locked & /analytics/summary is NOT called; overview IS visible!
     expect(screen.getByText('الإحصائيات محمية بكلمة المرور')).toBeInTheDocument()
-    expect(getSpy).not.toHaveBeenCalled()
+    expect(await screen.findByText('تنبيهات النواقص بالمخزن')).toBeInTheDocument()
+    expect(screen.getByText('خيط ناقص')).toBeInTheDocument()
+    expect(getSpy).not.toHaveBeenCalledWith('/analytics/summary', expect.anything())
     expect(screen.queryByText('28,800.00')).not.toBeInTheDocument()
 
     // Cancel leaves it hidden
     fireEvent.change(screen.getByLabelText('كلمة مرور حسابك'), { target: { value: 'abc' } })
     fireEvent.click(screen.getByRole('button', { name: 'إلغاء' }))
     expect(screen.getByLabelText('كلمة مرور حسابك')).toHaveValue('')
-    expect(getSpy).not.toHaveBeenCalled()
+    expect(getSpy).not.toHaveBeenCalledWith('/analytics/summary', expect.anything())
 
     // Wrong password shows error & keeps stats hidden
     fireEvent.change(screen.getByLabelText('كلمة مرور حسابك'), { target: { value: 'wrong' } })
@@ -89,7 +106,7 @@ describe('Analytics password gate & previous balance print display', () => {
     await waitFor(() => {
       expect(screen.getAllByText(/كلمة المرور غير صحيحة/).length).toBeGreaterThanOrEqual(1)
     })
-    expect(getSpy).not.toHaveBeenCalled()
+    expect(getSpy).not.toHaveBeenCalledWith('/analytics/summary', expect.anything())
 
     // Correct password unlocks & fetches with X-Analytics-Unlock header (NEVER stored in localStorage/sessionStorage!)
     fireEvent.change(screen.getByLabelText('كلمة مرور حسابك'), { target: { value: 'right-pass' } })

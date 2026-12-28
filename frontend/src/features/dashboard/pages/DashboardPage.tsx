@@ -14,7 +14,14 @@ import { todayIso } from '../../purchases/utils/purchaseCalculations'
 import { DashboardPendingCheques, type DashboardPendingCheque } from '../components/DashboardPendingCheques'
 import { DashboardTopParties, type TopPartyRow } from '../components/DashboardTopParties'
 
-interface AnalyticsSummary {
+interface DashboardOverview {
+  low_stock_items: { id: number; name: string; unit: ItemUnit; current_stock: string; min_stock: string }[]
+  pending_cheques: DashboardPendingCheque[]
+  top_creditors: TopPartyRow[]
+  top_debtors: TopPartyRow[]
+}
+
+interface AnalyticsSummary extends DashboardOverview {
   from: string
   to: string
   net_sales: string
@@ -25,10 +32,6 @@ interface AnalyticsSummary {
   net_profit: string
   receivables: string
   payables: string
-  low_stock_items: { id: number; name: string; unit: ItemUnit; current_stock: string; min_stock: string }[]
-  pending_cheques: DashboardPendingCheque[]
-  top_creditors: TopPartyRow[]
-  top_debtors: TopPartyRow[]
 }
 
 function monthStartIso(): string {
@@ -94,6 +97,16 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
     queryClient.removeQueries({ queryKey: ['analytics', factoryKey] })
   }
 
+  const overviewQuery = useQuery({
+    queryKey: ['analytics-overview', factoryKey],
+    queryFn: async ({ signal }) => {
+      const res = await apiClient.get<ApiEnvelope<DashboardOverview>>('/analytics/overview', { signal })
+      return res.data.data
+    },
+    enabled: Boolean(factoryKey),
+    retry: false,
+  })
+
   const query = useQuery({
     queryKey: ['analytics', factoryKey, from, to],
     queryFn: async ({ signal }) => {
@@ -129,6 +142,7 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
 
   const refreshAll = () =>
     Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['analytics-overview', factoryKey] }),
       queryClient.invalidateQueries({ queryKey: ['analytics', factoryKey] }),
       queryClient.invalidateQueries({ queryKey: ['parties', factoryKey] }),
       queryClient.invalidateQueries({ queryKey: ['payments', factoryKey] }),
@@ -173,214 +187,225 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
   })
 
   const data = query.data
+  const overview = overviewQuery.data
   const netProfitNeg = (data?.net_profit ?? '0').startsWith('-')
   const receivablesNeg = (data?.receivables ?? '0').startsWith('-')
   const payablesNeg = (data?.payables ?? '0').startsWith('-')
-
-  if (!activeUnlockToken) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="الرئيسية والإحصائيات"
-          description="الإحصائيات والأرقام المالية مخفية افتراضياً لحماية خصوصية المصنع."
-        />
-        <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1E3A5F]/10 text-[#1E3A5F]">
-              <Lock className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">الإحصائيات محمية بكلمة المرور</h2>
-              <p className="text-xs text-slate-600">أدخل كلمة مرور حسابك الحالية لإظهار الأرقام في هذه الجلسة فقط.</p>
-            </div>
-          </div>
-
-          <form onSubmit={handleUnlockSubmit} className="space-y-4">
-            {unlockError ? (
-              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-900">
-                {unlockError}
-              </div>
-            ) : null}
-
-            <TextInputField
-              id="analytics_unlock_password"
-              label="كلمة مرور حسابك"
-              type="password"
-              dir="ltr"
-              value={unlockPassword}
-              onChange={(val) => {
-                setUnlockPassword(val)
-                setUnlockError(null)
-              }}
-              placeholder="••••••••"
-              error={unlockError ?? undefined}
-            />
-
-            <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                disabled={unlockMutation.isPending}
-                className="min-h-11 flex-1 rounded-lg bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162D4A] disabled:opacity-60"
-              >
-                {unlockMutation.isPending ? 'جاري التحقق...' : 'إظهار الإحصائيات'}
-              </button>
-              <button
-                type="button"
-                disabled={unlockMutation.isPending}
-                onClick={() => {
-                  setUnlockPassword('')
-                  setUnlockError(null)
-                }}
-                className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                إلغاء
-              </button>
-            </div>
-          </form>
-
-          <p className="mt-4 text-[11px] text-slate-500">
-            تُقفل الإحصائيات تلقائياً عند تحديث الصفحة أو تسجيل الخروج أو التبديل بين المصنعين. باقي صفحات البرنامج متاحة الآن بشكل طبيعي.
-          </p>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="الرئيسية والإحصائيات"
-        description="ملخص المبيعات والمشتريات والمصروفات وصافي الربح والأرصدة وتنبيهات المخزن والشيكات."
+        description="الأرقام المالية الإجمالية محمية بكلمة المرور، وباقي متابعة المصنع متاحة دائماً."
         actions={
-          <button
-            type="button"
-            onClick={lockAnalytics}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <EyeOff className="h-3.5 w-3.5" />
-            <span>إخفاء الإحصائيات</span>
-          </button>
+          activeUnlockToken ? (
+            <button
+              type="button"
+              onClick={lockAnalytics}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+              <span>إخفاء الإحصائيات</span>
+            </button>
+          ) : null
         }
       />
 
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end">
-        <div className="grid flex-1 grid-cols-2 gap-3 sm:max-w-md">
-          <TextInputField id="an_from" label="من تاريخ" type="date" compact dir="ltr" value={from} onChange={setFrom} />
-          <TextInputField id="an_to" label="إلى تاريخ" type="date" compact dir="ltr" value={to} onChange={setTo} />
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const t = todayIso()
-              setFrom(t)
-              setTo(t)
-            }}
-            className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            اليوم
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFrom(weekStartIso())
-              setTo(todayIso())
-            }}
-            className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            آخر 7 أيام
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFrom(monthStartIso())
-              setTo(todayIso())
-            }}
-            className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            هذا الشهر
-          </button>
-        </div>
-      </div>
+      {!activeUnlockToken ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1E3A5F]/10 text-[#1E3A5F]">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">الإحصائيات محمية بكلمة المرور</h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  المبيعات والمشتريات والمصروفات وصافي الربح وصافي أرصدة التجار والموردين مخفية حالياً. أدخل كلمة مرور حسابك لإظهارها في هذه الجلسة فقط.
+                </p>
+              </div>
+            </div>
 
-      {query.isError ? (
-        <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-5 text-center">
-          <p className="text-sm font-semibold text-red-900">
-            تعذر تحميل الإحصائيات من الكمبيوتر الرئيسي للمصنع — لم تُعرض أصفار وهمية لحماية دقة الأرقام.
+            <form onSubmit={handleUnlockSubmit} className="flex w-full flex-col gap-2 sm:flex-row sm:items-start lg:w-auto lg:min-w-[420px]">
+              <div className="flex-1">
+                <TextInputField
+                  id="analytics_unlock_password"
+                  label="كلمة مرور حسابك"
+                  type="password"
+                  compact
+                  dir="ltr"
+                  value={unlockPassword}
+                  onChange={(val) => {
+                    setUnlockPassword(val)
+                    setUnlockError(null)
+                  }}
+                  placeholder="••••••••"
+                  error={unlockError ?? undefined}
+                />
+              </div>
+              <div className="flex gap-2 sm:pt-[22px]">
+                <button
+                  type="submit"
+                  disabled={unlockMutation.isPending}
+                  className="min-h-10 rounded-lg bg-[#1E3A5F] px-4 text-xs font-semibold text-white hover:bg-[#162D4A] disabled:opacity-60"
+                >
+                  {unlockMutation.isPending ? 'جاري التحقق...' : 'إظهار الإحصائيات'}
+                </button>
+                <button
+                  type="button"
+                  disabled={unlockMutation.isPending}
+                  onClick={() => {
+                    setUnlockPassword('')
+                    setUnlockError(null)
+                  }}
+                  className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+          {unlockError ? (
+            <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-900">
+              {unlockError}
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end">
+            <div className="grid flex-1 grid-cols-2 gap-3 sm:max-w-md">
+              <TextInputField id="an_from" label="من تاريخ" type="date" compact dir="ltr" value={from} onChange={setFrom} />
+              <TextInputField id="an_to" label="إلى تاريخ" type="date" compact dir="ltr" value={to} onChange={setTo} />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const t = todayIso()
+                  setFrom(t)
+                  setTo(t)
+                }}
+                className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                اليوم
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFrom(weekStartIso())
+                  setTo(todayIso())
+                }}
+                className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                آخر 7 أيام
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFrom(monthStartIso())
+                  setTo(todayIso())
+                }}
+                className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                هذا الشهر
+              </button>
+            </div>
+          </div>
+
+          {query.isError ? (
+            <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-5 text-center">
+              <p className="text-sm font-semibold text-red-900">
+                تعذر تحميل الإحصائيات من الكمبيوتر الرئيسي للمصنع — لم تُعرض أصفار وهمية لحماية دقة الأرقام.
+              </p>
+              <button
+                type="button"
+                onClick={() => void query.refetch()}
+                className="min-h-10 rounded-lg border border-red-300 bg-white px-4 text-xs font-semibold text-red-800 hover:bg-red-100"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : query.isLoading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="جاري تحميل الإحصائيات">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="animate-pulse rounded-xl border border-slate-200 bg-white p-4">
+                  <div className="h-3 w-36 rounded bg-slate-200" />
+                  <div className="mt-3 h-7 w-28 rounded bg-slate-200" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">صافي المبيعات (بعد المرتجعات)</p>
+                <p className="mt-1 text-2xl font-bold text-slate-900">
+                  <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">صافي المشتريات (بعد المرتجعات)</p>
+                <p className="mt-1 text-2xl font-bold text-slate-900">
+                  <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">المصروفات اليومية والرواتب</p>
+                <p className="mt-1 text-2xl font-bold text-slate-900">
+                  <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">صافي الربح التقديري للفترة</p>
+                <p className={`mt-1 text-2xl font-bold ${netProfitNeg ? 'text-red-700' : 'text-emerald-800'}`}>
+                  {netProfitNeg ? '− ' : ''}
+                  <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">صافي أرصدة التجار</p>
+                <p className={`mt-1 text-2xl font-bold ${receivablesNeg ? 'text-red-700' : 'text-[#1E3A5F]'}`}>
+                  <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <p className="text-xs font-medium text-slate-600">صافي أرصدة الموردين</p>
+                <p className={`mt-1 text-2xl font-bold ${payablesNeg ? 'text-emerald-800' : 'text-amber-800'}`}>
+                  <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
+                </p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {overviewQuery.isError ? (
+        <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-center">
+          <p className="text-xs font-semibold text-red-900">
+            تعذر تحميل تنبيهات النواقص والشيكات وأعلى الحسابات.
           </p>
           <button
             type="button"
-            onClick={() => void query.refetch()}
-            className="min-h-10 rounded-lg border border-red-300 bg-white px-4 text-xs font-semibold text-red-800 hover:bg-red-100"
+            onClick={() => void overviewQuery.refetch()}
+            className="min-h-9 rounded-lg border border-red-300 bg-white px-3 text-xs font-semibold text-red-800 hover:bg-red-100"
           >
-            إعادة المحاولة
+            إعادة تحميل التنبيهات
           </button>
         </div>
-      ) : query.isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="جاري تحميل الإحصائيات">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="animate-pulse rounded-xl border border-slate-200 bg-white p-4">
-              <div className="h-3 w-36 rounded bg-slate-200" />
-              <div className="mt-3 h-7 w-28 rounded bg-slate-200" />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">صافي المبيعات (بعد المرتجعات)</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.net_sales ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">صافي المشتريات (بعد المرتجعات)</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.net_purchases ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">المصروفات اليومية والرواتب</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">
-              <span className="num-ltr">{formatMoney(data?.expenses ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">صافي الربح التقديري للفترة</p>
-            <p className={`mt-1 text-2xl font-bold ${netProfitNeg ? 'text-red-700' : 'text-emerald-800'}`}>
-              {netProfitNeg ? '− ' : ''}
-              <span className="num-ltr">{formatMoney((data?.net_profit ?? '0.00').replace(/^-/, ''))}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">صافي أرصدة التجار</p>
-            <p className={`mt-1 text-2xl font-bold ${receivablesNeg ? 'text-red-700' : 'text-[#1E3A5F]'}`}>
-              <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">صافي أرصدة الموردين</p>
-            <p className={`mt-1 text-2xl font-bold ${payablesNeg ? 'text-emerald-800' : 'text-amber-800'}`}>
-              <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
-            </p>
-          </div>
-        </div>
-      )}
-
-      {!query.isError && data ? (
+      ) : overview ? (
         <>
-          <DashboardTopParties topDebtors={data.top_debtors} topCreditors={data.top_creditors} />
+          <DashboardTopParties topDebtors={overview.top_debtors} topCreditors={overview.top_creditors} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <AlertTriangle className="h-4 w-4 text-amber-700" />
                 <span>تنبيهات النواقص بالمخزن</span>
               </h2>
-              {data.low_stock_items.length === 0 ? (
+              {overview.low_stock_items.length === 0 ? (
                 <p className="mt-3 text-xs text-slate-500">ممتاز — لا توجد أصناف وصلت للحد الأدنى حالياً.</p>
               ) : (
                 <div className="mt-3 space-y-2 text-xs">
-                  {data.low_stock_items.map((item) => (
+                  {overview.low_stock_items.map((item) => (
                     <div key={item.id} className="flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-amber-950">
                       <span className="font-semibold">{item.name}</span>
                       <span>
@@ -393,7 +418,7 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
               )}
             </div>
             <DashboardPendingCheques
-              cheques={data.pending_cheques}
+              cheques={overview.pending_cheques}
               chequeMsg={chequeMsg}
               confirmCheque={confirmCheque}
               isClearing={clearCheque.isPending}

@@ -42,6 +42,16 @@ final class AnalyticsLockAndPreviousBalanceTest extends TestCase
             ->getJson('/api/v1/analytics/summary')
             ->assertStatus(403);
 
+        // Operational overview stays accessible WITHOUT unlocking summary KPIs and leaks NO KPI totals
+        $overviewRes = $this->withFactory('factory_1', $this->token1)
+            ->getJson('/api/v1/analytics/overview')
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['low_stock_items', 'pending_cheques', 'top_creditors', 'top_debtors']]);
+        $overviewData = (array) $overviewRes->json('data');
+        foreach (['net_sales', 'net_purchases', 'expenses', 'net_profit', 'cogs', 'gross_profit', 'receivables', 'payables'] as $secretKey) {
+            $this->assertArrayNotHasKey($secretKey, $overviewData);
+        }
+
         // Wrong password returns 422 and keeps analytics locked
         $this->withFactory('factory_1', $this->token1)
             ->postJson('/api/v1/analytics/unlock', ['password' => 'wrong-pass'])
