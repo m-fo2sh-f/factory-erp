@@ -339,7 +339,7 @@ export async function renderLedgerStatementImages(options: RenderOptions): Promi
         { label: 'إجمالي الحساب', value: `${balance.formattedAbs}`, sub: balance.formalCaption, color: '#0F172A', bg: '#EFF6FF' },
         { label: 'إجمالي المدفوعات والتنزيلات', value: formatMoney(ledger.total_deductions), sub: '', color: '#065F46', bg: '' },
         { label: 'إجمالي الإضافات', value: formatMoney(ledger.total_additions), sub: '', color: '#0F172A', bg: '' },
-        { label: 'رصيد بداية الفترة', value: formatMoney(ledger.opening_balance), sub: '', color: '#334155', bg: '' },
+        { label: 'رصيد سابق', value: getPartyBalanceDisplay(party.type, ledger.opening_balance).formattedAbs, sub: getPartyBalanceDisplay(party.type, ledger.opening_balance).caption, color: '#334155', bg: '' },
       ]
 
       summaryCells.forEach((cell, idx) => {

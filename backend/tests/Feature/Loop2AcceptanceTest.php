@@ -34,6 +34,7 @@ final class Loop2AcceptanceTest extends TestCase
             ->postJson('/api/v1/auth/login', ['username' => 'admin', 'password' => '123456'])
             ->assertOk()
             ->json('data.token');
+        $this->analyticsUnlockHeader = $this->unlockAnalytics('factory_1', $this->token1);
     }
 
     public function test_mandatory_atomic_idempotency_scoping_in_progress_and_cleanup(): void

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle } from 'lucide-react'
-import { useRef, useState } from 'react'
+import axios from 'axios'
+import { AlertTriangle, EyeOff, Lock } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
 import { apiClient, createIdempotencyKey, extractApiErrorMessage } from '../../../shared/api/client'
 import type { ApiEnvelope } from '../../../shared/api/types'
 import { TextInputField } from '../../../shared/components/FormField'
@@ -42,10 +43,19 @@ function weekStartIso(): string {
 }
 
 export function DashboardPage() {
-  const queryClient = useQueryClient()
   const { factoryKey } = useAuth()
+  return <DashboardPageContent key={factoryKey} factoryKey={factoryKey} />
+}
+
+function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
+  const queryClient = useQueryClient()
   const [from, setFrom] = useState(monthStartIso())
   const [to, setTo] = useState(todayIso())
+  // In-memory ONLY (NEVER stored in localStorage/sessionStorage): reset automatically on refresh, logout, or factory switch via key={factoryKey}
+  const [unlockToken, setUnlockToken] = useState<string | null>(null)
+  const [unlockPassword, setUnlockPassword] = useState('')
+  const [unlockError, setUnlockError] = useState<string | null>(null)
+  const activeUnlockToken = unlockToken
   const [chequeMsg, setChequeMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [confirmCheque, setConfirmCheque] = useState<{ kind: 'clear' | 'bounce'; id: number } | null>(null)
   const chequeKeyRef = useRef<Map<string, string>>(new Map())
@@ -58,17 +68,64 @@ export function DashboardPage() {
     return created
   }
 
+  const unlockMutation = useMutation({
+    mutationFn: async (password: string) => {
+      const res = await apiClient.post<ApiEnvelope<{ unlocked: boolean; unlock_token: string }>>(
+        '/analytics/unlock',
+        { password },
+      )
+      return res.data.data
+    },
+    onSuccess: (res) => {
+      setUnlockPassword('')
+      setUnlockError(null)
+      setUnlockToken(res.unlock_token)
+    },
+    onError: (err) => {
+      setUnlockToken(null)
+      setUnlockError(extractApiErrorMessage(err, 'كلمة المرور غير صحيحة — ستبقى الإحصائيات مخفية'))
+    },
+  })
+
+  const lockAnalytics = () => {
+    setUnlockToken(null)
+    setUnlockPassword('')
+    setUnlockError(null)
+    queryClient.removeQueries({ queryKey: ['analytics', factoryKey] })
+  }
+
   const query = useQuery({
     queryKey: ['analytics', factoryKey, from, to],
     queryFn: async ({ signal }) => {
-      const res = await apiClient.get<ApiEnvelope<AnalyticsSummary>>('/analytics/summary', {
-        params: { from, to },
-        signal,
-      })
-      return res.data.data
+      try {
+        const res = await apiClient.get<ApiEnvelope<AnalyticsSummary>>('/analytics/summary', {
+          params: { from, to },
+          headers: activeUnlockToken ? { 'X-Analytics-Unlock': activeUnlockToken } : undefined,
+          signal,
+        })
+        return res.data.data
+      } catch (err) {
+        if (axios.isAxiosError(err) && err.response?.status === 403) {
+          setUnlockToken(null)
+          setUnlockError('انتهت صلاحية فتح الإحصائيات — أدخل كلمة مرور حسابك مرة أخرى')
+          queryClient.removeQueries({ queryKey: ['analytics', factoryKey] })
+        }
+        throw err
+      }
     },
-    enabled: Boolean(factoryKey),
+    enabled: Boolean(factoryKey && activeUnlockToken),
+    retry: false,
   })
+
+  const handleUnlockSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    setUnlockError(null)
+    if (!unlockPassword) {
+      setUnlockError('يرجى إدخال كلمة مرور حسابك لإظهار الإحصائيات')
+      return
+    }
+    unlockMutation.mutate(unlockPassword)
+  }
 
   const refreshAll = () =>
     Promise.all([
@@ -118,11 +175,90 @@ export function DashboardPage() {
   const data = query.data
   const netProfitNeg = (data?.net_profit ?? '0').startsWith('-')
 
+  if (!activeUnlockToken) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="الرئيسية والإحصائيات"
+          description="الإحصائيات والأرقام المالية مخفية افتراضياً لحماية خصوصية المصنع."
+        />
+        <div className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1E3A5F]/10 text-[#1E3A5F]">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">الإحصائيات محمية بكلمة المرور</h2>
+              <p className="text-xs text-slate-600">أدخل كلمة مرور حسابك الحالية لإظهار الأرقام في هذه الجلسة فقط.</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleUnlockSubmit} className="space-y-4">
+            {unlockError ? (
+              <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-900">
+                {unlockError}
+              </div>
+            ) : null}
+
+            <TextInputField
+              id="analytics_unlock_password"
+              label="كلمة مرور حسابك"
+              type="password"
+              dir="ltr"
+              value={unlockPassword}
+              onChange={(val) => {
+                setUnlockPassword(val)
+                setUnlockError(null)
+              }}
+              placeholder="••••••••"
+              error={unlockError ?? undefined}
+            />
+
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={unlockMutation.isPending}
+                className="min-h-11 flex-1 rounded-lg bg-[#1E3A5F] px-4 text-sm font-semibold text-white hover:bg-[#162D4A] disabled:opacity-60"
+              >
+                {unlockMutation.isPending ? 'جاري التحقق...' : 'إظهار الإحصائيات'}
+              </button>
+              <button
+                type="button"
+                disabled={unlockMutation.isPending}
+                onClick={() => {
+                  setUnlockPassword('')
+                  setUnlockError(null)
+                }}
+                className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+
+          <p className="mt-4 text-[11px] text-slate-500">
+            تُقفل الإحصائيات تلقائياً عند تحديث الصفحة أو تسجيل الخروج أو التبديل بين المصنعين. باقي صفحات البرنامج متاحة الآن بشكل طبيعي.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="الرئيسية والإحصائيات"
         description="ملخص المبيعات والمشتريات والمصروفات وصافي الربح والأرصدة وتنبيهات المخزن والشيكات."
+        actions={
+          <button
+            type="button"
+            onClick={lockAnalytics}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            <span>إخفاء الإحصائيات</span>
+          </button>
+        }
       />
 
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end">

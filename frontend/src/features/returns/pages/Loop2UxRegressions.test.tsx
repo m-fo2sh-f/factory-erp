@@ -151,8 +151,13 @@ describe('Loop 2 UX & Reliability Regressions', () => {
   })
 
   it('DashboardPage shows Error + Retry instead of fake zeros when API fails', async () => {
+    vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { success: true, data: { unlocked: true, unlock_token: 'tok-l2' } },
+    })
     vi.spyOn(apiClient, 'get').mockRejectedValue(new Error('offline'))
     wrap(<DashboardPage />)
+    fireEvent.change(screen.getByLabelText('كلمة مرور حسابك'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار الإحصائيات' }))
     expect(await screen.findByText(/لم تُعرض أصفار وهمية/)).toBeInTheDocument()
     expect(screen.queryByText('صافي المبيعات (بعد المرتجعات)')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'إعادة المحاولة' })).toBeInTheDocument()

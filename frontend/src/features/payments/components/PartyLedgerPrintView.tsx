@@ -27,6 +27,7 @@ export function PartyLedgerPrintView({
   to,
   printDate,
 }: PartyLedgerPrintViewProps) {
+  const opening = getPartyBalanceDisplay(party.type, ledger.opening_balance)
   const balance = getPartyBalanceDisplay(party.type, ledger.closing_balance)
   const partyRoleLabel = party.type === 'trader' ? 'تاجر' : 'مورد'
   const phone = ledger.party.phone || party.phone
@@ -77,10 +78,11 @@ export function PartyLedgerPrintView({
         </div>
         <div className="grid grid-cols-4 divide-x divide-x-reverse divide-slate-300 text-center">
           <div className="px-2 py-1.5">
-            <p className="text-[9px] text-slate-600">رصيد بداية الفترة</p>
+            <p className="text-[9px] text-slate-600">رصيد سابق</p>
             <p className="num-ltr mt-0.5 text-[11px] font-bold text-slate-900">
-              {formatMoney(ledger.opening_balance)}
+              {opening.formattedAbs}
             </p>
+            <p className="text-[8px] font-semibold text-slate-600">{opening.caption}</p>
           </div>
           <div className="px-2 py-1.5">
             <p className="text-[9px] text-slate-600">إجمالي الإضافات</p>

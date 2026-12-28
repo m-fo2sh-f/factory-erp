@@ -35,6 +35,7 @@ export function SalesInvoiceDetailModal({
   onCopy,
   onClose,
 }: SalesInvoiceDetailModalProps) {
+  const prev = getPartyBalanceDisplay('trader', invoice.previous_balance_snapshot)
   const after = getPartyBalanceDisplay('trader', invoice.total_with_previous)
 
   return (
@@ -100,8 +101,8 @@ export function SalesInvoiceDetailModal({
             <span><span className="num-ltr font-bold">{formatMoney(invoice.remaining_amount)}</span> جنيه</span>
           </div>
           <div className="flex justify-between border-t border-slate-100 pt-1.5 text-xs text-slate-600">
-            <span>الرصيد السابق</span>
-            <span><span className="num-ltr">{formatMoney(invoice.previous_balance_snapshot)}</span> جنيه</span>
+            <span>رصيد سابق ({prev.caption})</span>
+            <span><span className="num-ltr">{prev.formattedAbs}</span> جنيه</span>
           </div>
           <div className="flex justify-between border-t border-slate-100 pt-1.5 font-bold text-[#1E3A5F]">
             <span>حساب التاجر بعد الفاتورة ({after.formalCaption})</span>

@@ -24,6 +24,7 @@ final class AuditRegressionsTest extends TestCase
             ->postJson('/api/v1/auth/login', ['username' => 'admin', 'password' => '123456'])
             ->assertOk()
             ->json('data.token');
+        $this->analyticsUnlockHeader = $this->unlockAnalytics('factory_1', $this->token1);
     }
 
     public function test_good_sales_return_reverses_cogs_and_prevents_double_hit(): void

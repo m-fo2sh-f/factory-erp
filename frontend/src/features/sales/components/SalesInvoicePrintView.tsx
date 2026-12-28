@@ -15,6 +15,7 @@ interface SalesInvoicePrintViewProps {
  * Standalone semantic A4 tabular print view for sales invoices (zero form controls).
  */
 export function SalesInvoicePrintView({ invoice, settings }: SalesInvoicePrintViewProps) {
+  const prev = getPartyBalanceDisplay('trader', invoice.previous_balance_snapshot)
   const after = getPartyBalanceDisplay('trader', invoice.total_with_previous)
 
   return (
@@ -82,11 +83,14 @@ export function SalesInvoicePrintView({ invoice, settings }: SalesInvoicePrintVi
           ) : null}
           <p>صافي الفاتورة: <strong className="num-ltr">{formatMoney(invoice.total_amount)}</strong> جنيه</p>
           <p>المدفوع: <strong className="num-ltr">{formatMoney(invoice.paid_amount)}</strong> جنيه</p>
+          <p>المتبقي من الفاتورة: <strong className="num-ltr">{formatMoney(invoice.remaining_amount)}</strong> جنيه</p>
         </div>
         <div className="space-y-0.5 text-left">
-          <p>الرصيد السابق: <span className="num-ltr">{formatMoney(invoice.previous_balance_snapshot)}</span> جنيه</p>
+          <p>
+            رصيد سابق ({prev.caption}): <strong className="num-ltr">{prev.formattedAbs}</strong> جنيه
+          </p>
           <p className="text-[11px] font-bold">
-            إجمالي الحساب ({after.formalCaption}): <span className="num-ltr">{after.formattedAbs}</span> جنيه
+            إجمالي الحساب بعد الفاتورة ({after.formalCaption}): <span className="num-ltr">{after.formattedAbs}</span> جنيه
           </p>
         </div>
       </div>

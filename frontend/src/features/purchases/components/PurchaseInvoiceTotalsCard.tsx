@@ -46,7 +46,7 @@ export function PurchaseInvoiceTotalsCard({ invoice }: PurchaseInvoiceTotalsCard
         </span>
       </div>
       <div className="flex justify-between gap-2 border-t border-slate-100 pt-1.5 text-xs text-slate-600">
-        <span>حساب المورد السابق ({previousBalance.caption})</span>
+        <span>رصيد سابق ({previousBalance.caption})</span>
         <span>
           <span className="num-ltr">{previousBalance.formattedAbs}</span> جنيه
         </span>

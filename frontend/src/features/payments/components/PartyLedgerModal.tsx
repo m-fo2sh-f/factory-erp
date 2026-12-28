@@ -385,8 +385,9 @@ export function PartyLedgerModal({ party, onClose }: PartyLedgerModalProps) {
         {ledgerQuery.data ? (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-              <p className="text-[11px] text-slate-500">رصيد بداية الفترة</p>
-              <p className="num-ltr mt-0.5 text-xs font-bold text-slate-800">{formatMoney(ledgerQuery.data.opening_balance)}</p>
+              <p className="text-[11px] text-slate-500">رصيد سابق</p>
+              <p className="num-ltr mt-0.5 text-xs font-bold text-slate-800">{getPartyBalanceDisplay(party.type, ledgerQuery.data.opening_balance).formattedAbs}</p>
+              <p className="text-[10px] font-semibold text-slate-500">{getPartyBalanceDisplay(party.type, ledgerQuery.data.opening_balance).caption}</p>
             </div>
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
               <p className="text-[11px] text-slate-500">إجمالي الإضافات</p>

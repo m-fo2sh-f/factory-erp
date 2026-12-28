@@ -27,6 +27,7 @@ final class Branch6FinancialFlowTest extends TestCase
             ->postJson('/api/v1/auth/login', ['username' => 'admin', 'password' => '123456'])
             ->assertOk()
             ->json('data.token');
+        $this->analyticsUnlockHeader = $this->unlockAnalytics('factory_1', $this->token1);
     }
 
     public function test_pending_cheque_discount_ledger_returns_expenses_and_analytics(): void

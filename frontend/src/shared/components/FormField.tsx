@@ -16,7 +16,7 @@ interface BaseFieldProps {
 }
 
 interface TextInputFieldProps extends BaseFieldProps {
-  type?: 'text' | 'date' | 'tel'
+  type?: 'text' | 'date' | 'tel' | 'password'
   compact?: boolean
   ariaLabel?: string
 }

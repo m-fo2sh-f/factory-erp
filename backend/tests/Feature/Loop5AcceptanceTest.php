@@ -36,6 +36,7 @@ final class Loop5AcceptanceTest extends TestCase
             ->postJson('/api/v1/auth/login', ['username' => 'admin', 'password' => '123456'])
             ->assertOk()
             ->json('data.token');
+        $this->analyticsUnlockHeader = $this->unlockAnalytics('factory_1', $this->ownerToken);
 
         app(FactoryConnectionSwitcherInterface::class)->useFactory('factory_1');
         $operator = User::query()->create([

@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Analytics\Controllers\AnalyticsSummaryController;
+use App\Modules\Analytics\Controllers\UnlockAnalyticsController;
 use App\Modules\Attachments\Controllers\AttachmentsController;
 use App\Modules\Auth\Controllers\AuthSessionsController;
 use App\Modules\Auth\Controllers\AuthUsersController;
@@ -109,6 +110,8 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/expenses', [ExpensesController::class, 'store'])->middleware('idempotent:required');
             Route::post('/expenses/{expense}/cancel', [ExpensesController::class, 'cancel'])->middleware(['role:owner', 'idempotent:required']);
 
+            Route::post('/analytics/unlock', UnlockAnalyticsController::class)
+                ->middleware('throttle:10,1');
             Route::get('/analytics/summary', AnalyticsSummaryController::class);
 
             Route::get('/attachments', [AttachmentsController::class, 'index']);

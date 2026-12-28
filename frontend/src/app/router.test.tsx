@@ -89,7 +89,9 @@ describe('AppRouter and Auth hydration', () => {
     renderRouter('/')
 
     expect(await screen.findByText('مصنع 1 — مصنع الطنطاوي للملابس')).toBeInTheDocument()
-    expect(await screen.findByText('صافي المبيعات (بعد المرتجعات)')).toBeInTheDocument()
+    // Dashboard stats MUST be hidden by default until user enters current account password
+    expect(await screen.findByText('الإحصائيات محمية بكلمة المرور')).toBeInTheDocument()
+    expect(screen.queryByText('صافي المبيعات (بعد المرتجعات)')).not.toBeInTheDocument()
 
     // Switch to Factory 2 (no token yet -> navigates to login keeping Factory 1 token intact!)
     const switchButtons = screen.getAllByRole('button', { name: 'التبديل للمصنع الثاني' })

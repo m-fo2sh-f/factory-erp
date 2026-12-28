@@ -33,29 +33,45 @@ final class PartyLedgerStatementController
         $to = isset($validated['to']) && $validated['to'] !== '' ? (string) $validated['to'] : null;
 
         $openingForPeriod = '0.00';
+        // Always fold opening_balance entries (and opening-balance replacement reversals)
+        // into opening_balance — even on full history (from = null) — so statement headers never show 0.00 falsely!
+        $beforeQuery = PartyLedgerEntry::query()->where('party_id', $party->id);
         if ($from !== null) {
-            // Always fold opening_balance entries into the starting balance regardless of creation date.
-            $before = PartyLedgerEntry::query()
-                ->where('party_id', $party->id)
-                ->where(static function ($q) use ($from): void {
-                    $q->where('transaction_date', '<', $from)
-                        ->orWhere('entry_type', 'opening_balance');
-                })
-                ->selectRaw('COALESCE(SUM(addition), 0) AS total_add, COALESCE(SUM(deduction), 0) AS total_ded')
-                ->first();
-            $beforeAdd = DecimalMath::money((string) ($before?->total_add ?? '0'));
-            $beforeDed = DecimalMath::money((string) ($before?->total_ded ?? '0'));
-            $openingForPeriod = DecimalMath::subMoney($beforeAdd, $beforeDed);
+            $beforeQuery->where(static function ($q) use ($from): void {
+                $q->where('transaction_date', '<', $from)
+                    ->orWhere('entry_type', 'opening_balance')
+                    ->orWhere(static function ($rev): void {
+                        $rev->where('entry_type', 'reversal')->where('reference_type', 'party');
+                    });
+            });
+        } else {
+            $beforeQuery->where(static function ($q): void {
+                $q->where('entry_type', 'opening_balance')
+                    ->orWhere(static function ($rev): void {
+                        $rev->where('entry_type', 'reversal')->where('reference_type', 'party');
+                    });
+            });
         }
+        $before = $beforeQuery
+            ->selectRaw('COALESCE(SUM(addition), 0) AS total_add, COALESCE(SUM(deduction), 0) AS total_ded')
+            ->first();
+        $beforeAdd = DecimalMath::money((string) ($before?->total_add ?? '0'));
+        $beforeDed = DecimalMath::money((string) ($before?->total_ded ?? '0'));
+        $openingForPeriod = DecimalMath::subMoney($beforeAdd, $beforeDed);
 
         $query = PartyLedgerEntry::query()
             ->where('party_id', $party->id)
+            ->where('entry_type', '!=', 'opening_balance')
+            ->where(static function ($q): void {
+                $q->where('entry_type', '!=', 'reversal')
+                    ->orWhere('reference_type', '!=', 'party')
+                    ->orWhereNull('reference_type');
+            })
             ->orderBy('transaction_date')
             ->orderBy('id');
 
         if ($from !== null) {
-            $query->where('transaction_date', '>=', $from)
-                ->where('entry_type', '!=', 'opening_balance');
+            $query->where('transaction_date', '>=', $from);
         }
         if ($to !== null) {
             $query->where('transaction_date', '<=', $to);

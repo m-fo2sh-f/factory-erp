@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Modules\Analytics\Controllers;
 
+use App\Modules\Auth\Models\User;
 use App\Modules\Catalog\Models\Item;
 use App\Modules\Expenses\Models\Expense;
+use App\Modules\Factory\Contracts\FactoryContextInterface;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Payments\Models\Payment;
 use App\Modules\Production\Models\ShopFloorIssueItem;
@@ -18,11 +20,35 @@ use App\Support\Http\ApiResponse;
 use App\Support\Math\DecimalMath;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 final class AnalyticsSummaryController
 {
-    public function __invoke(Request $request): JsonResponse
+    public function __invoke(Request $request, FactoryContextInterface $factoryContext): JsonResponse
     {
+        /** @var User|null $user */
+        $user = $request->user();
+        $unlockHeader = trim((string) $request->header('X-Analytics-Unlock', ''));
+        $accessToken = $user?->currentAccessToken();
+        $accessTokenId = ($accessToken !== null && isset($accessToken->id)) ? (int) $accessToken->id : 0;
+        $factoryKey = $factoryContext->key();
+
+        if ($user === null || $unlockHeader === '') {
+            return ApiResponse::error('الإحصائيات مقفلة — أدخل كلمة مرور حسابك لإظهارها', 403);
+        }
+
+        $cached = Cache::get(UnlockAnalyticsController::cacheKey($factoryKey, (int) $user->id, $accessTokenId, $unlockHeader));
+        if (
+            ! is_array($cached)
+            || ($cached['factory_key'] ?? null) !== $factoryKey
+            || (int) ($cached['user_id'] ?? -1) !== (int) $user->id
+            || (int) ($cached['token_id'] ?? -1) !== $accessTokenId
+            || ! is_string($cached['pw_fp'] ?? null)
+            || ! hash_equals((string) $cached['pw_fp'], UnlockAnalyticsController::passwordFingerprint($user))
+        ) {
+            return ApiResponse::error('انتهت صلاحية فتح الإحصائيات — أدخل كلمة مرور حسابك مرة أخرى', 403);
+        }
+
         $validated = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
