@@ -184,4 +184,42 @@ describe('Analytics password gate & previous balance print display', () => {
     expect(r3.getAllByText('2,000.00').length).toBeGreaterThanOrEqual(2)
     expect(r3.getByText('لنا عنده')).toBeInTheDocument()
   })
+
+  it('shows signed negative net balances with updated labels for traders and suppliers', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          from: '2026-12-01',
+          to: '2026-12-28',
+          net_sales: '0.00',
+          net_purchases: '0.00',
+          expenses: '0.00',
+          cogs: '0.00',
+          gross_profit: '0.00',
+          net_profit: '0.00',
+          receivables: '-2000.00',
+          payables: '-1500.00',
+          low_stock_items: [],
+          pending_cheques: [],
+          top_creditors: [],
+          top_debtors: [],
+        },
+      },
+    })
+    vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+      data: { success: true, data: { unlocked: true, unlock_token: 'tok-net-1' } },
+    })
+
+    wrap(<DashboardPage />)
+    fireEvent.change(screen.getByLabelText('كلمة مرور حسابك'), { target: { value: 'right-pass' } })
+    fireEvent.click(screen.getByRole('button', { name: 'إظهار الإحصائيات' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('صافي أرصدة التجار')).toBeInTheDocument()
+    })
+    expect(screen.getByText('صافي أرصدة الموردين')).toBeInTheDocument()
+    expect(screen.getByText('-2,000.00')).toBeInTheDocument()
+    expect(screen.getByText('-1,500.00')).toBeInTheDocument()
+  })
 })

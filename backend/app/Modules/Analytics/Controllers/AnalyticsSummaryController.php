@@ -240,8 +240,8 @@ final class AnalyticsSummaryController
 
         $balancesAgg = Party::query()
             ->selectRaw("
-                COALESCE(SUM(CASE WHEN type = 'trader' AND current_balance > 0 THEN current_balance ELSE 0 END), 0) AS receivables,
-                COALESCE(SUM(CASE WHEN type = 'supplier' AND current_balance > 0 THEN current_balance ELSE 0 END), 0) AS payables,
+                COALESCE(SUM(CASE WHEN type = 'trader' THEN current_balance ELSE 0 END), 0) AS receivables,
+                COALESCE(SUM(CASE WHEN type = 'supplier' THEN current_balance ELSE 0 END), 0) AS payables,
                 COALESCE(SUM(CASE WHEN type = 'trader' AND current_balance < 0 THEN -current_balance ELSE 0 END), 0) AS trader_advances,
                 COALESCE(SUM(CASE WHEN type = 'supplier' AND current_balance < 0 THEN -current_balance ELSE 0 END), 0) AS supplier_advances
             ")

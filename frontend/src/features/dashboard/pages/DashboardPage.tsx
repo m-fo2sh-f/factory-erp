@@ -174,6 +174,8 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
 
   const data = query.data
   const netProfitNeg = (data?.net_profit ?? '0').startsWith('-')
+  const receivablesNeg = (data?.receivables ?? '0').startsWith('-')
+  const payablesNeg = (data?.payables ?? '0').startsWith('-')
 
   if (!activeUnlockToken) {
     return (
@@ -351,14 +353,14 @@ function DashboardPageContent({ factoryKey }: { factoryKey: string }) {
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">لينا بره عند التجار</p>
-            <p className="mt-1 text-2xl font-bold text-[#1E3A5F]">
+            <p className="text-xs font-medium text-slate-600">صافي أرصدة التجار</p>
+            <p className={`mt-1 text-2xl font-bold ${receivablesNeg ? 'text-red-700' : 'text-[#1E3A5F]'}`}>
               <span className="num-ltr">{formatMoney(data?.receivables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-medium text-slate-600">علينا للموردين</p>
-            <p className="mt-1 text-2xl font-bold text-amber-800">
+            <p className="text-xs font-medium text-slate-600">صافي أرصدة الموردين</p>
+            <p className={`mt-1 text-2xl font-bold ${payablesNeg ? 'text-emerald-800' : 'text-amber-800'}`}>
               <span className="num-ltr">{formatMoney(data?.payables ?? '0.00')}</span> <span className="text-xs font-medium text-slate-500">جنيه</span>
             </p>
           </div>

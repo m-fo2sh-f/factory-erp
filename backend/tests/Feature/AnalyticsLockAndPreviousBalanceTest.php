@@ -201,6 +201,57 @@ final class AnalyticsLockAndPreviousBalanceTest extends TestCase
         $this->assertSame('0.00', $zeroLedger['closing_balance']);
     }
 
+    public function test_analytics_receivables_and_payables_report_signed_net_balances_including_negatives(): void
+    {
+        $unlock = $this->unlockAnalytics('factory_1', $this->token1, '123456');
+
+        // Case 1: single trader with -2,000.00 and single supplier with -1,500.00
+        $this->withFactory('factory_1', $this->token1)->postJson('/api/v1/parties', [
+            'name' => 'تاجر رصيد سالب',
+            'type' => 'trader',
+            'opening_balance' => '-2000.00',
+        ])->assertCreated();
+
+        $this->withFactory('factory_1', $this->token1)->postJson('/api/v1/parties', [
+            'name' => 'مورد رصيد سالب',
+            'type' => 'supplier',
+            'supplier_category' => 'fabric',
+            'opening_balance' => '-1500.00',
+        ])->assertCreated();
+
+        $this->withFactory('factory_1', $this->token1)
+            ->withHeader('X-Analytics-Unlock', $unlock)
+            ->getJson('/api/v1/analytics/summary')
+            ->assertOk()
+            ->assertJsonPath('data.receivables', '-2000.00')
+            ->assertJsonPath('data.payables', '-1500.00')
+            ->assertJsonPath('data.trader_advances', '2000.00')
+            ->assertJsonPath('data.supplier_advances', '1500.00');
+
+        // Case 2: mix positive and negative balances -> exact signed net for both traders and suppliers
+        $this->withFactory('factory_1', $this->token1)->postJson('/api/v1/parties', [
+            'name' => 'تاجر رصيد موجب',
+            'type' => 'trader',
+            'opening_balance' => '5000.00',
+        ])->assertCreated();
+
+        $this->withFactory('factory_1', $this->token1)->postJson('/api/v1/parties', [
+            'name' => 'مورد رصيد موجب',
+            'type' => 'supplier',
+            'supplier_category' => 'fabric',
+            'opening_balance' => '4000.00',
+        ])->assertCreated();
+
+        $this->withFactory('factory_1', $this->token1)
+            ->withHeader('X-Analytics-Unlock', $unlock)
+            ->getJson('/api/v1/analytics/summary')
+            ->assertOk()
+            ->assertJsonPath('data.receivables', '3000.00')
+            ->assertJsonPath('data.payables', '2500.00')
+            ->assertJsonPath('data.trader_advances', '2000.00')
+            ->assertJsonPath('data.supplier_advances', '1500.00');
+    }
+
     private function withFactory(string $factory, string $token): self
     {
         return $this->flushHeaders()->withHeaders([
