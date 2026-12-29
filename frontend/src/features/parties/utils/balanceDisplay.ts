@@ -27,13 +27,13 @@ export function getPartyBalanceDisplay(type: PartyType, rawBalance: string): Bal
     return isNegative
       ? {
           formattedAbs,
-          caption: 'له رصيد عندنا',
+          caption: 'رصيد دائن للتاجر',
           formalCaption: 'رصيد دائن للتاجر',
           badgeClass: 'text-emerald-800',
         }
       : {
           formattedAbs,
-          caption: 'لنا عنده',
+          caption: 'مستحق للمصنع',
           formalCaption: 'المستحق للمصنع',
           badgeClass: 'text-slate-700',
         }
@@ -42,13 +42,13 @@ export function getPartyBalanceDisplay(type: PartyType, rawBalance: string): Bal
   return isNegative
     ? {
         formattedAbs,
-        caption: 'لنا رصيد عنده',
+        caption: 'رصيد دائن للمصنع',
         formalCaption: 'رصيد دائن للمصنع',
         badgeClass: 'text-emerald-800',
       }
     : {
         formattedAbs,
-        caption: 'علينا ليه',
+        caption: 'مستحق للمورد',
         formalCaption: 'المستحق للمورد',
         badgeClass: 'text-amber-800',
       }

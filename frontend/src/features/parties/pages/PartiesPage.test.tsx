@@ -216,7 +216,7 @@ describe('PartiesPage', () => {
 
     renderParties()
     expect((await screen.findAllByText('حساب خالص')).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('له رصيد عندنا').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('رصيد دائن للتاجر').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('3,000.00').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('-3,000.00')).not.toBeInTheDocument()
   })

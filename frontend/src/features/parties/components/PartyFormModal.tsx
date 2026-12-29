@@ -127,12 +127,12 @@ export function PartyFormModal({
             options={
               isTrader
                 ? [
-                    { value: 'normal', label: 'لنا عند التاجر' },
-                    { value: 'reverse', label: 'له رصيد عندنا' },
+                    { value: 'normal', label: 'مستحق للمصنع' },
+                    { value: 'reverse', label: 'رصيد دائن للتاجر' },
                   ]
                 : [
-                    { value: 'normal', label: 'علينا للمورد' },
-                    { value: 'reverse', label: 'لنا رصيد عند المورد' },
+                    { value: 'normal', label: 'مستحق للمورد' },
+                    { value: 'reverse', label: 'رصيد دائن للمصنع' },
                   ]
             }
           />

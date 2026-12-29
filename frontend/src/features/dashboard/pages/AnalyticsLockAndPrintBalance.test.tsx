@@ -159,7 +159,7 @@ describe('Analytics password gate & previous balance print display', () => {
     }
     const r1 = render(<SalesInvoicePrintView invoice={sales} settings={testSettings} />)
     expect(r1.getByText('تحت إدارة الحاج كمال الطنطاوي')).toBeInTheDocument()
-    expect(r1.getByText(/رصيد سابق \(لنا عنده\)/)).toBeInTheDocument()
+    expect(r1.getByText(/رصيد سابق \(مستحق للمصنع\)/)).toBeInTheDocument()
     expect(r1.getByText('2,000.00')).toBeInTheDocument()
     expect(r1.getByText('8,800.00')).toBeInTheDocument()
     expect(r1.getByText('10,800.00')).toBeInTheDocument()
@@ -184,7 +184,7 @@ describe('Analytics password gate & previous balance print display', () => {
       status: 'posted' as const, notes: null, items: [], created_at: '2026-12-27T19:09:10+02:00',
     }
     const r2 = render(<PurchaseInvoicePrintView invoice={purchase} settings={null} />)
-    expect(r2.getByText(/رصيد سابق \(علينا ليه\)/)).toBeInTheDocument()
+    expect(r2.getByText(/رصيد سابق \(مستحق للمورد\)/)).toBeInTheDocument()
     expect(r2.getByText('4,000.00')).toBeInTheDocument()
     expect(r2.getByText('24,000.00')).toBeInTheDocument()
     r2.unmount()
@@ -209,7 +209,7 @@ describe('Analytics password gate & previous balance print display', () => {
     )
     expect(r3.getByText('رصيد سابق')).toBeInTheDocument()
     expect(r3.getAllByText('2,000.00').length).toBeGreaterThanOrEqual(2)
-    expect(r3.getByText('لنا عنده')).toBeInTheDocument()
+    expect(r3.getByText('مستحق للمصنع')).toBeInTheDocument()
   })
 
   it('shows signed negative net balances with updated labels for traders and suppliers', async () => {

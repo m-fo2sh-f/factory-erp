@@ -21,7 +21,7 @@ export function DashboardTopParties({ topDebtors, topCreditors }: DashboardTopPa
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <ArrowDownLeft className="h-4 w-4 text-[#1E3A5F]" />
-            <span>أكثر 5 تجار عليهم فلوس لينا</span>
+            <span>أعلى 5 تجار مديونيةً</span>
           </h2>
           <Link to="/parties" className="text-xs font-semibold text-[#1E3A5F] hover:underline">
             عرض الكل
@@ -57,7 +57,7 @@ export function DashboardTopParties({ topDebtors, topCreditors }: DashboardTopPa
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <ArrowUpRight className="h-4 w-4 text-amber-700" />
-            <span>أكثر 5 موردين علينا ليهم فلوس</span>
+            <span>أعلى 5 موردين مستحقاتٍ</span>
           </h2>
           <Link to="/parties" className="text-xs font-semibold text-amber-800 hover:underline">
             عرض الكل
