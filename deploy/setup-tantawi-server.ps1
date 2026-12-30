@@ -95,11 +95,15 @@ try {
     Write-Warning "تحذير: تعذر التحقق من /api/v1/factories حالياً: $($_.Exception.Message)"
 }
 
-# 7. Allow TCP port 80 on Private Wi-Fi network
+# 7. Allow TCP port 80 on Private Wi-Fi network (safe fallback if Firewall WMI class is absent, e.g. Windows Sandbox)
 $fwName = "Tantawi ERP HTTP 80"
-if (-not (Get-NetFirewallRule -DisplayName $fwName -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName $fwName -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow -Profile Private | Out-Null
-    Write-Host "تم فتح بورت 80 في Windows Firewall لشبكة الواي فاي الداخلية."
+try {
+    if (-not (Get-NetFirewallRule -DisplayName $fwName -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $fwName -Direction Inbound -Protocol TCP -LocalPort 80 -Action Allow -Profile Private | Out-Null
+        Write-Host "Firewall rule created: TCP 80 allowed on Private network."
+    }
+} catch {
+    Write-Warning "Could not configure Windows Firewall automatically ($($_.Exception.Message)). On a normal laptop, allow TCP port 80 on Private network."
 }
 
 # 8. Create Desktop app-mode shortcut
